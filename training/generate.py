@@ -100,6 +100,17 @@ class UnicodeSource:
 
     draws_squares = False
 
+    def valid(self) -> bool:
+        """Fonts without chess glyphs draw the same 'missing' box for all 12."""
+        def flat(p):
+            im = self.piece(p, 40, False)
+            bg = Image.new("L", im.size, 128)
+            bg.paste(im.convert("L"), (0, 0), im.getchannel("A"))
+            return np.asarray(bg, np.float32)
+
+        imgs = [flat(p) for p in "KQRBNPkqrbnp"]
+        return all(np.abs(imgs[i] - imgs[j]).mean() > 3 for i in range(12) for j in range(i + 1, 12))
+
 
 class SvgSource:
     def __init__(self, folder):
@@ -197,7 +208,7 @@ def load_sources():
         "/System/Library/Fonts/Apple Symbols.ttf",
         "C:/Windows/Fonts/seguisym.ttf",
     ]:
-        if os.path.exists(f):
+        if os.path.exists(f) and UnicodeSource(f).valid():
             sources.append(UnicodeSource(f))
     return sources
 
@@ -441,10 +452,14 @@ def write_shard(job):
     for _ in range(count):
         src = rng.choices(sources, weights)[0]
         labels = random_position(rng)
-        im, box = render_board(labels, src, rng, rng.random() < 0.2)
+        flipped = rng.random() < 0.2
+        im, box = render_board(labels, src, rng, flipped)
         im = degrade(im, rng)
         buf.append(to_tiles(im, box, rng, True))
-        lines.append("".join(labels))
+        # The model reads every board as if White were at the bottom (the app
+        # resolves orientation afterwards), so a flipped diagram's tiles hold
+        # the position rotated by 180 degrees.
+        lines.append("".join(labels[::-1] if flipped else labels))
     base = os.path.join(out, f"shard-{index:04d}")
     np.concatenate(buf).tofile(base + ".bin")
     with open(base + ".labels", "w") as f:

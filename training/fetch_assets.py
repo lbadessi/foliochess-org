@@ -31,7 +31,7 @@ SETS = {
     "cburnett": "GPLv2+", "merida": "GPLv2+", "alpha": "NC", "leipzig": "freeware",
     "companion": "freeware", "chess7": "freeware", "staunty": "NC", "maestro": "NC",
     "fresca": "NC", "cardinal": "NC", "gioco": "NC", "tatiana": "NC", "dubrovny": "NC",
-    "california": "NC", "pirouetti": "AGPLv3+", "chessnut": "Apache-2.0", "kosal": "CC-BY-4.0",
+    "california": "NC", "chessnut": "Apache-2.0", "kosal": "CC-BY-4.0",
     "riohacha": "unclear", "governor": "unclear", "icpieces": "NC", "mpchess": "GPLv3+",
     "reillycraig": "unclear", 
 }

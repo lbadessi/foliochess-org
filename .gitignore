@@ -30,3 +30,4 @@ public/vendor
 training/assets
 training/data
 training/out
+public/models/*-proof.onnx
