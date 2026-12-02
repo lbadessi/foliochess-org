@@ -58,9 +58,11 @@ export async function putBook(book: BookRecord) {
 }
 
 export async function updateBook(hash: string, patch: Partial<BookRecord>) {
-  const d = await db()
-  const book = await d.get('books', hash)
-  if (book) await d.put('books', { ...book, ...patch })
+  // One transaction, so concurrent updates (reading progress, processing progress) don't overwrite each other.
+  const tx = (await db()).transaction('books', 'readwrite')
+  const book = await tx.store.get(hash)
+  if (book) await tx.store.put({ ...book, ...patch })
+  await tx.done
 }
 
 export async function deleteBook(hash: string) {

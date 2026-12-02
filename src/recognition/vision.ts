@@ -1,4 +1,6 @@
-// Main-thread side of the vision worker: one worker, promise-based calls.
+// Main-thread side of the vision workers: a small pool, promise-based calls.
+// Each worker runs its own board finder and model, so several pages of a book
+// can be processed at once on multi-core machines.
 import type { NormRect, Orientation } from '../chess/types'
 import type { Recognition } from './recognizer'
 
@@ -21,17 +23,25 @@ const base = import.meta.env.BASE_URL
 // `?model=<url>` overrides it, for comparing models on the same book.
 const DEFAULT_MODEL = `${base}models/book-tiles-v2.onnx`
 
-let worker: Worker | null = null
-let nextId = 1
-const pending = new Map<number, { resolve: (v: never) => void; reject: (e: Error) => void }>()
+/** How many pages can be processed at once: leave a core for the page itself. */
+export const VISION_LANES = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1))
 
-function get(): Worker {
-  if (worker) return worker
-  worker = new Worker(new URL('./vision.worker.ts', import.meta.url), { type: 'module' })
+interface Slot {
+  worker: Worker
+  busy: number
+}
+const slots: Slot[] = []
+let nextId = 1
+const pending = new Map<number, { resolve: (v: never) => void; reject: (e: Error) => void; slot: Slot }>()
+
+function spawn(): Slot {
+  const worker = new Worker(new URL('./vision.worker.ts', import.meta.url), { type: 'module' })
+  const slot: Slot = { worker, busy: 0 }
   worker.onmessage = (e: MessageEvent<{ id: number; result?: unknown; error?: string }>) => {
     const p = pending.get(e.data.id)
     if (!p) return
     pending.delete(e.data.id)
+    p.slot.busy--
     if (e.data.error) p.reject(new Error(e.data.error))
     else p.resolve(e.data.result as never)
   }
@@ -43,22 +53,32 @@ function get(): Worker {
     wasm: abs(`${base}vendor/ort/ort-wasm-simd-threaded.wasm`),
   }
   worker.postMessage({ type: 'init', urls } satisfies VisionRequest)
-  return worker
+  slots.push(slot)
+  return slot
+}
+
+/** The least busy worker; starts another one while all are busy and the pool has room. */
+function pick(): Slot {
+  const idle = slots.find((s) => s.busy === 0)
+  if (idle) return idle
+  if (slots.length < VISION_LANES) return spawn()
+  return slots.reduce((a, b) => (b.busy < a.busy ? b : a))
 }
 
 type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never
 
 function call<T>(msg: WithoutId<Extract<VisionRequest, { id: number }>>, transfer: Transferable[] = []): Promise<T> {
-  const w = get()
+  const slot = pick()
   const id = nextId++
+  slot.busy++
   return new Promise<T>((resolve, reject) => {
-    pending.set(id, { resolve: resolve as (v: never) => void, reject })
-    w.postMessage({ ...msg, id }, transfer)
+    pending.set(id, { resolve: resolve as (v: never) => void, reject, slot })
+    slot.worker.postMessage({ ...msg, id }, transfer)
   })
 }
 
 export function warmUpWorker() {
-  get()
+  if (!slots.length) spawn()
 }
 
 export function detectInWorker(img: ImageData): Promise<NormRect[]> {

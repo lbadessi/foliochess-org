@@ -5,6 +5,7 @@ import { PageView } from './PageView'
 import { findDiagramRects, overlaps } from './detect'
 import { AnalysisPanel } from '../analysis/AnalysisPanel'
 import { recognizeDiagram, warmUpRecognizer } from '../recognition/recognizer'
+import { VISION_LANES } from '../recognition/vision'
 import { sideFromCaption } from '../chess/position'
 import type { Diagram, NormRect } from '../chess/types'
 import { getBook, listDiagrams, putDiagram, deleteDiagram, updateBook } from '../storage/db'
@@ -217,24 +218,42 @@ export function Reader({ bookHash, onExit }: Props) {
     let stopped = false
     ;(async () => {
       const book = await getBook(bookHash)
-      let next = (book?.scannedUpTo ?? 0) + 1
-      if (next > doc.numPages) return
-      while (next <= doc.numPages && !stopped) {
-        if (pausedRef.current) {
-          await new Promise((r) => setTimeout(r, 300))
-          continue
+      const start = (book?.scannedUpTo ?? 0) + 1
+      const total = doc.numPages
+      if (start > total) return
+      // Several pages at once (one per vision worker). Pages can finish out of
+      // order, so the saved resume point only moves past pages that are all done.
+      let cursor = start
+      let upTo = start - 1
+      let finished = 0
+      const done = new Set<number>()
+      let saving = Promise.resolve()
+      setProgress({ done: start - 1, total })
+      const lane = async () => {
+        while (!stopped) {
+          if (pausedRef.current) {
+            await new Promise((r) => setTimeout(r, 300))
+            continue
+          }
+          const p = cursor++
+          if (p > total) return
+          try {
+            await scanOne(p)
+          } catch (e) {
+            console.warn(`page ${p}: ${(e as Error).message}`)
+          }
+          if (stopped) return
+          done.add(p)
+          finished++
+          while (done.has(upTo + 1)) upTo++
+          const resumeAt = upTo
+          saving = saving.then(() => updateBook(bookHash, { scannedUpTo: resumeAt }))
+          setProgress({ done: start - 1 + finished, total })
+          await new Promise((r) => setTimeout(r, 0)) // let the UI breathe between pages
         }
-        setProgress({ done: next - 1, total: doc.numPages })
-        try {
-          await scanOne(next)
-        } catch (e) {
-          console.warn(`page ${next}: ${(e as Error).message}`)
-        }
-        if (stopped) break
-        await updateBook(bookHash, { scannedUpTo: next })
-        next++
-        await new Promise((r) => setTimeout(r, 0)) // let the UI breathe between pages
       }
+      await Promise.all(Array.from({ length: VISION_LANES }, lane))
+      await saving
       if (!stopped) {
         setProgress(null)
         const n = diagramsRef.current.length
@@ -300,7 +319,7 @@ export function Reader({ bookHash, onExit }: Props) {
         <div className="progress" role="status">
           <div className="progress-bar" style={{ width: `${(100 * progress.done) / progress.total}%` }} />
           <span>
-            {paused ? 'Paused' : 'Finding diagrams'}: page {progress.done + 1} of {progress.total} · {diagrams.length} found
+            {paused ? 'Paused' : 'Finding diagrams'}: {Math.min(progress.done + 1, progress.total)} of {progress.total} pages · {diagrams.length} found
           </span>
           <button onClick={() => setPaused(!paused)}>{paused ? 'Resume' : 'Pause'}</button>
         </div>
