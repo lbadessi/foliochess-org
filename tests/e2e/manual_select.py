@@ -23,6 +23,9 @@ with sync_playwright() as p:
     page.goto(url)
     page.set_input_files("input[type=file]", pdf)
     page.wait_for_selector(".page canvas", timeout=20000)
+    # Let the automatic first pass finish; boxes drawn below replace its finds.
+    page.wait_for_selector("text=/Book processed/", timeout=300000)
+    page.locator(".hint").click()
 
     for i, t in enumerate(truth):
         el = page.locator(f'.page[data-page="{t["page"]}"]')

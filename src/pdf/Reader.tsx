@@ -145,8 +145,12 @@ export function Reader({ bookHash, onExit }: Props) {
     setNotice(null)
     try {
       const { diagram, read } = await readRect(page, rect)
+      // A box drawn over a diagram that is already there replaces it (a re-read).
+      const replaced = diagramsRef.current.filter((k) => k.page === diagram.page && overlaps(k.rect, diagram.rect))
+      await Promise.all(replaced.map((k) => deleteDiagram(k.id)))
       await putDiagram(diagram)
-      setDiagrams((ds) => [...ds, diagram])
+      diagramsRef.current = [...diagramsRef.current.filter((k) => !replaced.includes(k)), diagram]
+      setDiagrams((ds) => [...ds.filter((k) => !replaced.some((r) => r.id === k.id)), diagram])
       const doubtful = !read || !read.reliable || !read.plausible
       if (!read) setNotice('No board found in that box. Set up the position by hand, or draw a tighter box.')
       else if (doubtful) setNotice('Some squares were hard to read. Please check the position.')
