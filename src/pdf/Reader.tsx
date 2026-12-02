@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { openPdf, cropRegion, captionText, orientationFromLabels, type PDFDocumentProxy, type PDFPageProxy } from './pdf'
 import { PageView } from './PageView'
-import { findDiagramRects, overlaps } from './detect'
+import { classic, findDiagramRects, overlaps } from './detect'
 import { AnalysisPanel } from '../analysis/AnalysisPanel'
 import { recognizeDiagram, warmUpRecognizer } from '../recognition/recognizer'
 import { VISION_LANES } from '../recognition/vision'
@@ -109,7 +109,22 @@ export function Reader({ bookHash, onExit }: Props) {
       cropRegion(page, rect),
       orientationFromLabels(page, rect),
     ])
-    const read = await recognizeDiagram(image, labels)
+    // Page finders box the 8x8 squares and add 20% of the board width on each side.
+    const hint = tighten
+      ? (() => {
+          const bw = rect.w / 1.4
+          const bh = rect.h / 1.4
+          const cx = rect.x + rect.w / 2
+          const cy = rect.y + rect.h / 2
+          return {
+            x0: (cx - bw / 2 - region.x) / region.w,
+            y0: (cy - bh / 2 - region.y) / region.h,
+            x1: (cx + bw / 2 - region.x) / region.w,
+            y1: (cy + bh / 2 - region.y) / region.h,
+          }
+        })()
+      : null
+    const read = await recognizeDiagram(image, labels, hint)
     if (tighten && read?.box) {
       // Snap the hit-box to the board the recognizer found (plus a thin margin).
       const b = read.box
@@ -164,17 +179,29 @@ export function Reader({ bookHash, onExit }: Props) {
   }
 
   /** Find and read every diagram on one page; returns how many were added. */
-  async function scanOne(pageNumber: number): Promise<number> {
+  async function scanOne(pageNumber: number, thorough = false): Promise<number> {
     if (!doc) return 0
     const page = await doc.getPage(pageNumber)
     const onPage = () => diagramsRef.current.filter((x) => x.page === pageNumber)
-    const rects = (await findDiagramRects(page)).filter((r) => !onPage().some((k) => overlaps(k.rect, r)))
+    const rects = (await findDiagramRects(page, thorough)).filter((r) => !onPage().some((k) => overlaps(k.rect, r)))
     let added = 0
+    let second: NormRect[] | null = null
     for (const rect of rects) {
       setBusy({ page: pageNumber, rect })
       // Boxes that look like a board are kept even when the read is doubtful:
       // they get an orange outline and open in the editor.
-      const { diagram, read } = await readRect(page, rect, true)
+      let { diagram, read } = await readRect(page, rect, true)
+      if (read && read.minConfidence < 0.6) {
+        // A doubtful read: the classic finder's box for the same board sometimes
+        // crops it in a way the reader handles better. Keep the better read.
+        second ??= await classic(page).catch(() => [])
+        const alt = second.find((r) => overlaps(r, rect))
+        if (alt) {
+          const again = await readRect(page, alt, true)
+          const score = (r: typeof read) => (r ? (r.plausible ? 1 : 0) + r.minConfidence : -1)
+          if (score(again.read) > score(read)) ({ diagram, read } = again)
+        }
+      }
       if (read && !onPage().some((k) => overlaps(k.rect, diagram.rect))) {
         await putDiagram(diagram)
         diagramsRef.current = [...diagramsRef.current, diagram]
@@ -192,7 +219,7 @@ export function Reader({ bookHash, onExit }: Props) {
     setScanning(true)
     setNotice(null)
     try {
-      const n = await scanOne(current)
+      const n = await scanOne(current, true)
       setNotice(
         n
           ? `Found ${n} diagram${n > 1 ? 's' : ''} on page ${current}. Double-tap one to analyze it.`

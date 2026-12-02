@@ -1,31 +1,102 @@
 // Vision worker: finds boards on rendered pages and reads diagrams,
 // so a whole book can be processed without freezing the page.
-// Baseline model: fenshot's tile classifier (MIT), run with ONNX Runtime Web.
-import { createRecognizer, resolveOrientation, rgbaToGray, type Recognizer } from '@scoriiu/fenshot'
+// Uses fenshot (MIT) for board search and tile format, ONNX Runtime Web for both models.
+import {
+  CONFIDENCE_FLOOR,
+  extractTiles,
+  probsToPlacement,
+  recognizeGray,
+  resolveOrientation,
+  rgbaToGray,
+  snapCorners,
+  type GrayImage,
+  type TileClassifier,
+} from '@scoriiu/fenshot'
 import type { Orientation } from '../chess/types'
 import type { Recognition } from './recognizer'
 import { findBoardRects } from '../pdf/detect-core'
-import type { VisionRequest, VisionUrls } from './vision'
-
-// fenshot draws images on a canvas from `document`; workers have OffscreenCanvas.
-;(globalThis as unknown as { document: unknown }).document ??= {
-  createElement: () => new OffscreenCanvas(1, 1),
-}
+import { decodeDetections, DET_H, DET_W } from '../pdf/detect-model'
+import type { Hint, VisionRequest, VisionUrls } from './vision'
 
 let urls: VisionUrls | null = null
-let recognizer: Recognizer | null = null
 
-function get(): Recognizer {
+async function ort() {
   if (!urls) throw new Error('vision worker not initialised')
-  recognizer ??= createRecognizer({ modelUrl: urls.model, wasmPaths: { mjs: urls.mjs, wasm: urls.wasm } })
-  return recognizer
+  const m = await import('onnxruntime-web/wasm')
+  m.env.wasm.wasmPaths = { mjs: urls.mjs, wasm: urls.wasm }
+  return m
+}
+
+let detector: Promise<import('onnxruntime-web').InferenceSession> | null = null
+
+/** The trained page detector (training/train_detector.py), run with the same ORT build as the recognizer. */
+async function runDetector(rgba: Uint8ClampedArray) {
+  const o = await ort()
+  detector ??= o.InferenceSession.create(urls!.detector, { executionProviders: ['wasm'] })
+  const session = await detector
+  const page = new Float32Array(DET_W * DET_H)
+  for (let i = 0; i < page.length; i++) {
+    page[i] = (0.299 * rgba[4 * i] + 0.587 * rgba[4 * i + 1] + 0.114 * rgba[4 * i + 2]) / 255
+  }
+  const out = await session.run({ page: new o.Tensor('float32', page, [1, 1, DET_H, DET_W]) })
+  return decodeDetections(out.heat.data as Float32Array, out.size.data as Float32Array, out.offset.data as Float32Array)
+}
+
+let tiles: Promise<import('onnxruntime-web').InferenceSession> | null = null
+
+/** fenshot's tile classifier format: 64 tiles of 32x32 in, 13 class probabilities each out. */
+async function classifier(gray: GrayImage): Promise<TileClassifier> {
+  const o = await ort()
+  tiles ??= o.InferenceSession.create(urls!.model, { executionProviders: ['wasm'] })
+  const session = await tiles
+  return async (c) => {
+    const out = await session.run({ tiles: new o.Tensor('float32', extractTiles(gray, c), [64, 1024]) })
+    return probsToPlacement(out.probs.data as Float32Array)
+  }
+}
+
+async function toGray(image: Blob): Promise<GrayImage> {
+  const bmp = await createImageBitmap(image)
+  const canvas = new OffscreenCanvas(bmp.width, bmp.height)
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  ctx.drawImage(bmp, 0, 0)
+  bmp.close()
+  return rgbaToGray(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height)
+}
+
+const plausible = (placement: string) =>
+  [...placement].filter((c) => c === 'K').length === 1 && [...placement].filter((c) => c === 'k').length === 1
+
+/**
+ * fenshot's search for the board inside the crop, plus, when that read is
+ * doubtful, the board box the page detector already found (and its grid-snapped
+ * version). Labels and frames next to a board can pull fenshot's search off by
+ * a file; the detector's box is usually right. The most confident read wins.
+ */
+async function read(image: Blob, hint: Hint | null) {
+  const gray = await toGray(image)
+  const classify = await classifier(gray)
+  const scan = await recognizeGray(gray, classify)
+  let best = scan && { ...scan, corners: scan.corners }
+  if (hint && (!scan || !scan.reliable || !scan.plausible)) {
+    const box = { x0: hint.x0 * gray.width, y0: hint.y0 * gray.height, x1: hint.x1 * gray.width, y1: hint.y1 * gray.height }
+    const candidates = [snapCorners(gray, box), box]
+    for (const c of candidates) {
+      const r = await classify(c)
+      const ok = plausible(r.placement)
+      const better = !best || (ok && !best.plausible) || (ok === best.plausible && r.meanConfidence > best.meanConfidence)
+      if (better) best = { ...r, corners: c, plausible: ok, reliable: ok && r.minConfidence >= CONFIDENCE_FLOOR }
+    }
+  }
+  return best && { ...best, frame: { width: gray.width, height: gray.height } }
 }
 
 async function recognizeDiagram(
   image: Blob,
   labelOrientation: Orientation | null,
+  hint: Hint | null,
 ): Promise<Recognition | null> {
-  const result = await get().recognize(image)
+  const result = await read(image, hint)
   if (!result) return null
   let placement = result.placement
   let orientation: Orientation
@@ -69,15 +140,17 @@ self.onmessage = async (e: MessageEvent<VisionRequest>) => {
   const msg = e.data
   if (msg.type === 'init') {
     urls = msg.urls
-    get().warmUp()
+    void ort().then(() => null).catch(() => undefined)
     return
   }
   try {
-    if (msg.type === 'detect') {
+    if (msg.type === 'detectModel') {
+      self.postMessage({ id: msg.id, result: await runDetector(msg.rgba) })
+    } else if (msg.type === 'detect') {
       const gray = rgbaToGray(msg.rgba, msg.width, msg.height)
       self.postMessage({ id: msg.id, result: findBoardRects(gray) })
     } else {
-      self.postMessage({ id: msg.id, result: await recognizeDiagram(msg.image, msg.labelOrientation) })
+      self.postMessage({ id: msg.id, result: await recognizeDiagram(msg.image, msg.labelOrientation, msg.hint) })
     }
   } catch (err) {
     self.postMessage({ id: msg.id, error: String(err) })

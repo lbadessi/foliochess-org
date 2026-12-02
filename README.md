@@ -4,12 +4,13 @@ Read chess books in the browser and analyze any diagram. Open a PDF, drag a
 box around a diagram, and the position opens on an analysis board with
 Stockfish. Everything runs on your device: the book never leaves the browser.
 
-Status: early. Works today: PDF reading, manual diagram selection, a "Find diagrams"
-page scan (interim, classic board finder), in-browser
+Status: early. Works today: PDF reading, manual diagram selection, a trained
+diagram detector for whole pages, in-browser
 position recognition, position checks, orientation and side-to-move detection,
 an edit-position mode, Stockfish analysis, and a local library (IndexedDB) that
 remembers books, diagrams, corrections and reading position.
-Opening a book finds every diagram once in the background (progress bar, pause, resumes where it stopped); reopening it is instant.
+Opening a book finds every diagram once in the background (progress bar, pause, resumes where it stopped),
+several pages at once in Web Workers; reopening it is instant. A 67-page book takes about 20 seconds.
 Next: notes and bookmarks, EPUB/DJVU, then optional sign-in and sync.
 
 ## Run it
@@ -36,6 +37,30 @@ npm run build      # static site in dist/, deployable to any static host
 
 A book is identified by the SHA-256 of its file, so reopening it (or another copy of the
 same file) restores its diagrams instantly.
+
+## Diagram detector
+
+`training/train_detector.py` is a small single-class detector in the CenterNet style
+(our own code, ~0.6M parameters, 2.4 MB ONNX). It looks at a whole page once at 384x512
+and returns the 8x8 square area of each diagram, in about a tenth of a second.
+It is trained on synthetic book pages from `training/generate_pages.py`: one or two
+columns of text, move lists, headings, captions, diagrams drawn with every piece set and
+diagram font of the square classifier, and look-alikes (tables, non-8x8 grids, figures).
+
+```bash
+python3 training/generate_pages.py --pages 8 --preview training/out/pages.png
+python3 training/generate_pages.py --pages 5000      # ~5 minutes on 4 cores
+python3 training/train_detector.py                    # ~18 minutes on 4 CPU cores; writes training/out/detector.onnx
+```
+
+`training/train_detector_colab.ipynb` does a larger run on a free Kaggle/Colab GPU.
+The shipped `public/models/detector-v1.onnx` was trained on CPU (5,000 pages, 12 epochs):
+99% of diagrams found on held-out generated pages; on Capablanca's *Chess Fundamentals*
+it finds all 58 diagrams the classic finder found plus 8 it missed, with no false finds.
+
+The classic gradient/Hough board finder (`src/pdf/detect-core.ts`) is still used as a
+fallback if the model can't load, joins in for "Find diagrams" on a single page, gives a
+second opinion when a detected board reads poorly, and can be forced with `?detector=classic`.
 
 ## Recognition model
 

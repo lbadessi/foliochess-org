@@ -8,12 +8,22 @@ export interface VisionUrls {
   model: string
   mjs: string
   wasm: string
+  detector: string
 }
 
 export type VisionRequest =
   | { type: 'init'; urls: VisionUrls }
   | { type: 'detect'; id: number; rgba: Uint8ClampedArray; width: number; height: number }
-  | { type: 'recognize'; id: number; image: Blob; labelOrientation: Orientation | null }
+  | { type: 'detectModel'; id: number; rgba: Uint8ClampedArray }
+  | { type: 'recognize'; id: number; image: Blob; labelOrientation: Orientation | null; hint: Hint | null }
+
+/** Where a page finder thinks the 8x8 squares are, as fractions of the image being read. */
+export interface Hint {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+}
 
 const base = import.meta.env.BASE_URL
 // Book-trained model from training/ (v2: 40k generated diagrams with CTAN book
@@ -51,6 +61,7 @@ function spawn(): Slot {
     model: abs(override ?? DEFAULT_MODEL),
     mjs: abs(`${base}vendor/ort/ort-wasm-simd-threaded.mjs`),
     wasm: abs(`${base}vendor/ort/ort-wasm-simd-threaded.wasm`),
+    detector: abs(`${base}models/detector-v1.onnx`),
   }
   worker.postMessage({ type: 'init', urls } satisfies VisionRequest)
   slots.push(slot)
@@ -85,6 +96,11 @@ export function detectInWorker(img: ImageData): Promise<NormRect[]> {
   return call({ type: 'detect', rgba: img.data, width: img.width, height: img.height }, [img.data.buffer])
 }
 
-export function recognizeInWorker(image: Blob, labelOrientation: Orientation | null): Promise<Recognition | null> {
-  return call({ type: 'recognize', image, labelOrientation })
+/** Boards found by the trained detector, as [x0, y0, x1, y1, score] in detector-input pixels. */
+export function detectModelInWorker(img: ImageData): Promise<number[][]> {
+  return call({ type: 'detectModel', rgba: img.data }, [img.data.buffer])
+}
+
+export function recognizeInWorker(image: Blob, labelOrientation: Orientation | null, hint: Hint | null = null): Promise<Recognition | null> {
+  return call({ type: 'recognize', image, labelOrientation, hint })
 }

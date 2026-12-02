@@ -1,7 +1,7 @@
 // Reads a chess diagram image into a piece placement.
 // The work runs in the vision worker (vision.worker.ts); this is its interface.
 import type { Orientation } from '../chess/types'
-import { recognizeInWorker, warmUpWorker } from './vision'
+import { recognizeInWorker, warmUpWorker, type Hint } from './vision'
 
 export function warmUpRecognizer() {
   warmUpWorker()
@@ -25,7 +25,8 @@ export interface Recognition {
 /**
  * @param image  the cropped diagram (a little margin around it is fine)
  * @param labelOrientation orientation read from a–h / 1–8 labels, if any
+ * @param hint where a page finder put the 8x8 squares, as fractions of `image`
  */
-export function recognizeDiagram(image: Blob, labelOrientation: Orientation | null): Promise<Recognition | null> {
-  return recognizeInWorker(image, labelOrientation)
+export function recognizeDiagram(image: Blob, labelOrientation: Orientation | null, hint: Hint | null = null): Promise<Recognition | null> {
+  return recognizeInWorker(image, labelOrientation, hint)
 }
