@@ -1,0 +1,25 @@
+.analysis { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.analysis-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.analysis-board-row { display: flex; gap: 6px; align-items: stretch; }
+.analysis-board { flex: 1; min-width: 0; max-width: 520px; }
+.evalbar { position: relative; width: 18px; flex: none; background: #3a3a3a; border-radius: 3px; overflow: hidden; }
+.evalbar-white { position: absolute; left: 0; right: 0; background: #f2f2f2; transition: height .3s ease; }
+.evalbar-label { position: absolute; left: 0; right: 0; font-size: 9px; text-align: center; font-weight: 700; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
+.segmented { display: inline-flex; }
+.segmented button { border-radius: 0; }
+.segmented button:first-child { border-radius: 8px 0 0 8px; }
+.segmented button:last-child { border-radius: 0 8px 8px 0; margin-left: -1px; }
+.segmented button.on, .palette button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.warn { border: 1px solid var(--warn); color: var(--warn); border-radius: 8px; padding: 8px 10px; font-size: .9rem; }
+.palette { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.palette button { padding: 2px; font-size: 1.6rem; line-height: 1.2; }
+.lines { display: flex; flex-direction: column; gap: 4px; }
+.line { display: flex; gap: 8px; font-size: .92rem; }
+.line .score { font-weight: 700; min-width: 52px; font-variant-numeric: tabular-nums; }
+.line .pv { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moves { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; font-size: .92rem; }
+.fen { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
+.fen input { flex: 1; min-width: 0; font: 12px ui-monospace, monospace; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
+.fen a { color: var(--accent); font-size: .9rem; white-space: nowrap; }
+.analysis-foot { display: flex; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line); }

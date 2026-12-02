@@ -1,0 +1,27 @@
+// Copies runtime assets that must be served as static files into public/vendor.
+// Runs automatically after `npm install` (see package.json "postinstall").
+import { cpSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const nm = join(root, "node_modules");
+const out = join(root, "public", "vendor");
+
+const files = [
+  // Stockfish 19 lite, single-threaded (GPL-3.0): works on any static host.
+  ["stockfish/bin/stockfish-19-lite-single.js", "engine/stockfish.js"],
+  ["stockfish/bin/stockfish-19-lite-single.wasm", "engine/stockfish.wasm"],
+  // Baseline tile classifier from fenshot (MIT).
+  ["@scoriiu/fenshot/model/chess-tiles-v2.onnx", "models/chess-tiles-v2.onnx"],
+  // ONNX Runtime Web wasm pair.
+  ["onnxruntime-web/dist/ort-wasm-simd-threaded.mjs", "ort/ort-wasm-simd-threaded.mjs"],
+  ["onnxruntime-web/dist/ort-wasm-simd-threaded.wasm", "ort/ort-wasm-simd-threaded.wasm"],
+];
+
+for (const [from, to] of files) {
+  const dest = join(out, to);
+  mkdirSync(dirname(dest), { recursive: true });
+  cpSync(join(nm, from), dest);
+}
+console.log(`copied ${files.length} runtime assets to public/vendor`);

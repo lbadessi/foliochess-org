@@ -1,0 +1,110 @@
+// pdf.js helpers: open a book, crop a diagram region, read nearby text.
+import * as pdfjs from 'pdfjs-dist'
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
+import type { NormRect, Orientation } from '../chess/types'
+
+pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+
+export type { PDFDocumentProxy, PDFPageProxy }
+
+/** Returns the loading task: `.promise` gives the document, `.destroy()` frees it. */
+export function openPdf(data: ArrayBuffer) {
+  return pdfjs.getDocument({ data })
+}
+
+/** Render just the selected region (plus a small margin) at a resolution
+ *  that gives the recognizer about 512px across the board. */
+export async function cropRegion(page: PDFPageProxy, rect: NormRect, margin = 0.04): Promise<Blob> {
+  const base = page.getViewport({ scale: 1 })
+  const boxPts = Math.max(rect.w * base.width, rect.h * base.height)
+  const scale = Math.min(6, Math.max(1.5, 560 / boxPts))
+  const vp = page.getViewport({ scale })
+  const mx = rect.w * margin
+  const my = rect.h * margin
+  const x0 = Math.max(0, rect.x - mx) * vp.width
+  const y0 = Math.max(0, rect.y - my) * vp.height
+  const x1 = Math.min(1, rect.x + rect.w + mx) * vp.width
+  const y1 = Math.min(1, rect.y + rect.h + my) * vp.height
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(x1 - x0)
+  canvas.height = Math.round(y1 - y0)
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  // Shift the page so the region lands at the canvas origin.
+  await page.render({
+    canvas,
+    canvasContext: ctx,
+    viewport: vp,
+    transform: [1, 0, 0, 1, -x0, -y0],
+  }).promise
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('crop failed'))), 'image/png'),
+  )
+}
+
+interface TextBit {
+  str: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+async function textBits(page: PDFPageProxy): Promise<TextBit[]> {
+  const vp = page.getViewport({ scale: 1 })
+  const content = await page.getTextContent()
+  const bits: TextBit[] = []
+  for (const item of content.items) {
+    if (!('str' in item) || !item.str.trim()) continue
+    const [x, y] = vp.convertToViewportPoint(item.transform[4], item.transform[5])
+    const h = Math.hypot(item.transform[2], item.transform[3])
+    bits.push({ str: item.str, x: x / vp.width, y: (y - h) / vp.height, w: item.width / vp.width, h: h / vp.height })
+  }
+  return bits
+}
+
+/** Text printed just above or below the diagram (captions like "White to move"). */
+export async function captionText(page: PDFPageProxy, rect: NormRect): Promise<string> {
+  const bits = await textBits(page)
+  const below = bits.filter(
+    (b) =>
+      b.x + b.w > rect.x - rect.w * 0.1 &&
+      b.x < rect.x + rect.w * 1.1 &&
+      b.y > rect.y + rect.h - rect.h * 0.02 &&
+      b.y < rect.y + rect.h + rect.h * 0.3,
+  )
+  const above = bits.filter(
+    (b) =>
+      b.x + b.w > rect.x - rect.w * 0.1 &&
+      b.x < rect.x + rect.w * 1.1 &&
+      b.y + b.h < rect.y + rect.h * 0.02 &&
+      b.y + b.h > rect.y - rect.h * 0.2,
+  )
+  const byPos = (a: TextBit, b: TextBit) => a.y - b.y || a.x - b.x
+  return [...below.sort(byPos), ...above.sort(byPos)].map((b) => b.str).join(' ')
+}
+
+/** Orientation from the file letters printed under the board, when the
+ *  PDF has them as text: "a b c … h" means White at the bottom. */
+export async function orientationFromLabels(page: PDFPageProxy, rect: NormRect): Promise<Orientation | null> {
+  const bits = await textBits(page)
+  const letters = bits
+    .filter(
+      (b) =>
+        /^[a-h]$/i.test(b.str.trim()) &&
+        b.x >= rect.x - rect.w * 0.05 &&
+        b.x <= rect.x + rect.w * 1.05 &&
+        b.y >= rect.y + rect.h * 0.85 &&
+        b.y <= rect.y + rect.h * 1.15,
+    )
+    .sort((a, b) => a.x - b.x)
+    .map((b) => b.str.trim().toLowerCase())
+  if (letters.length < 4) return null
+  const first = letters[0]
+  const last = letters[letters.length - 1]
+  if (first < last) return 'white'
+  if (first > last) return 'black'
+  return null
+}
