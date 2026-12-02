@@ -98,13 +98,22 @@ export function Reader({ bookHash, onExit }: Props) {
   }, [diagrams])
 
   /** Recognize one region and store it as a diagram. */
-  async function readRect(page: PDFPageProxy, rect: NormRect) {
-    const [image, labels, caption] = await Promise.all([
+  async function readRect(page: PDFPageProxy, rect: NormRect, tighten = false) {
+    const [{ image, region }, labels] = await Promise.all([
       cropRegion(page, rect),
       orientationFromLabels(page, rect),
-      captionText(page, rect),
     ])
     const read = await recognizeDiagram(image, labels)
+    if (tighten && read?.box) {
+      // Snap the hit-box to the board the recognizer found (plus a thin margin).
+      const b = read.box
+      const x0 = region.x + b.x0 * region.w
+      const y0 = region.y + b.y0 * region.h
+      const w = (b.x1 - b.x0) * region.w
+      const h = (b.y1 - b.y0) * region.h
+      rect = { x: x0 - w * 0.03, y: y0 - h * 0.03, w: w * 1.06, h: h * 1.06 }
+    }
+    const caption = await captionText(page, rect)
     const captionSide = sideFromCaption(caption)
     const now = Date.now()
     const diagram: Diagram = {
@@ -158,8 +167,8 @@ export function Reader({ bookHash, onExit }: Props) {
         setBusy({ page: current, rect })
         // Boxes that look like a board are kept even when the read is doubtful:
         // they get an orange outline and open in the editor.
-        const { diagram, read } = await readRect(page, rect)
-        if (read) {
+        const { diagram, read } = await readRect(page, rect, true)
+        if (read && !known.some((k) => overlaps(k.rect, diagram.rect)) && !found.some((k) => overlaps(k.rect, diagram.rect))) {
           await putDiagram(diagram)
           found.push(diagram)
           setDiagrams((ds) => [...ds, diagram])

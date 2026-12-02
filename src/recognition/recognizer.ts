@@ -42,6 +42,8 @@ export interface Recognition {
   confidences: number[]
   reliable: boolean
   plausible: boolean
+  /** Where the board was found, as fractions of the image (0..1). */
+  box: { x0: number; y0: number; x1: number; y1: number } | null
 }
 
 /**
@@ -77,6 +79,14 @@ export async function recognizeDiagram(
     confidences: orientation === 'black' ? [...result.confidences].reverse() : result.confidences,
     reliable: result.reliable,
     plausible: result.plausible,
+    box: result.frame
+      ? {
+          x0: result.corners.x0 / result.frame.width,
+          y0: result.corners.y0 / result.frame.height,
+          x1: result.corners.x1 / result.frame.width,
+          y1: result.corners.y1 / result.frame.height,
+        }
+      : null,
   }
 }
 

@@ -13,8 +13,8 @@ import {
 import type { PDFPageProxy } from './pdf'
 import type { NormRect } from '../chess/types'
 
-const MAX_BOARDS = 6
-const MIN_BOARDNESS = 0.6
+const MAX_BOARDS = 4
+const MIN_BOARDNESS = 0.5
 
 export async function findDiagramRects(page: PDFPageProxy): Promise<NormRect[]> {
   const base = page.getViewport({ scale: 1 })
@@ -30,7 +30,49 @@ export async function findDiagramRects(page: PDFPageProxy): Promise<NormRect[]> 
   const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data
   let gray: GrayImage = rgbaToGray(rgba, canvas.width, canvas.height)
 
-  const rects: NormRect[] = []
+  // The finder locks onto the strongest grid in its view, so a page with text
+  // and several diagrams can hide one. Search the whole page, then overlapping
+  // windows of it, and merge what they find.
+  const W = gray.width
+  const H = gray.height
+  const windows: [number, number, number, number][] = [[0, 0, W, H]]
+  for (const [fw, fh] of [[0.6, 0.45]] as const) {
+    const ww = Math.round(W * fw)
+    const wh = Math.round(H * fh)
+    for (let y = 0; y + wh <= H + 1; y += Math.round(wh / 2)) {
+      for (let x = 0; x + ww <= W + 1; x += Math.round(ww / 2)) {
+        windows.push([x, y, Math.min(ww, W - x), Math.min(wh, H - y)])
+      }
+    }
+  }
+  const found: BoardCorners[] = []
+  for (const [wx, wy, ww, wh] of windows) {
+    for (const c of findInWindow(crop(gray, wx, wy, ww, wh), canvas.width)) {
+      const box = { x0: c.x0 + wx, y0: c.y0 + wy, x1: c.x1 + wx, y1: c.y1 + wy }
+      if (!found.some((f) => overlaps(toRect(f, 1, 1), toRect(box, 1, 1)))) found.push(box)
+    }
+  }
+  return found.map((c) => {
+    // Generous margin: the finder can be off by a square on hatched boards;
+    // the recognizer locates the exact board inside this region.
+    const m = 0.2 * (c.x1 - c.x0)
+    const r = toRect({ x0: c.x0 - m, y0: c.y0 - m, x1: c.x1 + m, y1: c.y1 + m }, W, H)
+    return { x: Math.max(0, r.x), y: Math.max(0, r.y), w: Math.min(1 - Math.max(0, r.x), r.w), h: Math.min(1 - Math.max(0, r.y), r.h) }
+  })
+}
+
+function toRect(c: BoardCorners, W: number, H: number): NormRect {
+  return { x: c.x0 / W, y: c.y0 / H, w: (c.x1 - c.x0) / W, h: (c.y1 - c.y0) / H }
+}
+
+function crop(g: GrayImage, x: number, y: number, w: number, h: number): GrayImage {
+  const data = new Float32Array(w * h)
+  for (let r = 0; r < h; r++) data.set(g.data.subarray((y + r) * g.width + x, (y + r) * g.width + x + w), r * w)
+  return { data, width: w, height: h }
+}
+
+function findInWindow(gray: GrayImage, pageWidth: number): BoardCorners[] {
+  const boards: BoardCorners[] = []
   for (let i = 0; i < MAX_BOARDS; i++) {
     // The plain finder misses some hatched boards; the blurred-copy search finds them.
     const first = findChessboardCorners(gray) ?? findBlurredBoardCandidates(gray, [])[0]
@@ -58,22 +100,13 @@ export async function findDiagramRects(page: PDFPageProxy): Promise<NormRect[]> 
     const w = c.x1 - c.x0
     const h = c.y1 - c.y0
     const square = Math.abs(w - h) < 0.12 * Math.max(w, h)
-    const bigEnough = w > canvas.width * 0.12
+    const bigEnough = w > pageWidth * 0.12
     if (import.meta.env.DEV) console.debug('[detect] candidate', { ...c, bness, square, bigEnough })
-    if (square && bigEnough && bness >= MIN_BOARDNESS) {
-      // Keep a small margin so the recognizer can see the frame.
-      const m = 0.06 * w
-      rects.push({
-        x: Math.max(0, (c.x0 - m) / canvas.width),
-        y: Math.max(0, (c.y0 - m) / canvas.height),
-        w: Math.min(1, (w + 2 * m) / canvas.width),
-        h: Math.min(1, (h + 2 * m) / canvas.height),
-      })
-    }
+    if (square && bigEnough && bness >= MIN_BOARDNESS) boards.push(c)
     gray = mask(gray, c)
     if (c !== first) gray = mask(gray, first)
   }
-  return rects
+  return boards
 }
 
 function mask(g: GrayImage, box: { x0: number; y0: number; x1: number; y1: number }): GrayImage {
