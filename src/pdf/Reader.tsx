@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { openPdf, cropRegion, captionText, orientationFromLabels, type PDFDocumentProxy, type PDFPageProxy } from './pdf'
 import { PageView } from './PageView'
+import { findDiagramRects, overlaps } from './detect'
 import { AnalysisPanel } from '../analysis/AnalysisPanel'
 import { recognizeDiagram, warmUpRecognizer } from '../recognition/recognizer'
 import { sideFromCaption } from '../chess/position'
@@ -23,6 +24,7 @@ export function Reader({ bookHash, onExit }: Props) {
   const [selecting, setSelecting] = useState(false)
   const [busy, setBusy] = useState<{ page: number; rect: NormRect } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [scanning, setScanning] = useState(false)
   const [zoom, setZoom] = useState(1)
   const [current, setCurrent] = useState(1)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -95,34 +97,40 @@ export function Reader({ bookHash, onExit }: Props) {
     return m
   }, [diagrams])
 
+  /** Recognize one region and store it as a diagram. */
+  async function readRect(page: PDFPageProxy, rect: NormRect) {
+    const [image, labels, caption] = await Promise.all([
+      cropRegion(page, rect),
+      orientationFromLabels(page, rect),
+      captionText(page, rect),
+    ])
+    const read = await recognizeDiagram(image, labels)
+    const captionSide = sideFromCaption(caption)
+    const now = Date.now()
+    const diagram: Diagram = {
+      id: crypto.randomUUID(),
+      bookHash,
+      page: page.pageNumber,
+      rect,
+      placement: read?.placement ?? '8/8/8/8/8/8/8/8',
+      orientation: read?.orientation ?? 'white',
+      sideToMove: captionSide ?? 'w',
+      sideSource: captionSide ? 'caption' : 'default',
+      minConfidence: read?.minConfidence ?? 0,
+      confidences: read?.confidences ?? [],
+      corrected: false,
+      createdAt: now,
+      updatedAt: now,
+    }
+    return { diagram, read }
+  }
+
   async function onSelect(page: PDFPageProxy, rect: NormRect) {
     setSelecting(false)
     setBusy({ page: page.pageNumber, rect })
     setNotice(null)
     try {
-      const [image, labels, caption] = await Promise.all([
-        cropRegion(page, rect),
-        orientationFromLabels(page, rect),
-        captionText(page, rect),
-      ])
-      const read = await recognizeDiagram(image, labels)
-      const captionSide = sideFromCaption(caption)
-      const now = Date.now()
-      const diagram: Diagram = {
-        id: crypto.randomUUID(),
-        bookHash,
-        page: page.pageNumber,
-        rect,
-        placement: read?.placement ?? '8/8/8/8/8/8/8/8',
-        orientation: read?.orientation ?? 'white',
-        sideToMove: captionSide ?? 'w',
-        sideSource: captionSide ? 'caption' : 'default',
-        minConfidence: read?.minConfidence ?? 0,
-        confidences: read?.confidences ?? [],
-        corrected: false,
-        createdAt: now,
-        updatedAt: now,
-      }
+      const { diagram, read } = await readRect(page, rect)
       await putDiagram(diagram)
       setDiagrams((ds) => [...ds, diagram])
       const doubtful = !read || !read.reliable || !read.plausible
@@ -133,6 +141,40 @@ export function Reader({ bookHash, onExit }: Props) {
       setNotice(`Recognition failed: ${(e as Error).message}`)
     } finally {
       setBusy(null)
+    }
+  }
+
+  /** Interim auto-detection for the page in view (the trained detector will replace it). */
+  async function scanPage() {
+    if (!doc) return
+    setScanning(true)
+    setNotice(null)
+    try {
+      const page = await doc.getPage(current)
+      const known = diagrams.filter((x) => x.page === current)
+      const rects = (await findDiagramRects(page)).filter((r) => !known.some((k) => overlaps(k.rect, r)))
+      const found: Diagram[] = []
+      for (const rect of rects) {
+        setBusy({ page: current, rect })
+        // Boxes that look like a board are kept even when the read is doubtful:
+        // they get an orange outline and open in the editor.
+        const { diagram, read } = await readRect(page, rect)
+        if (read) {
+          await putDiagram(diagram)
+          found.push(diagram)
+          setDiagrams((ds) => [...ds, diagram])
+        }
+      }
+      setNotice(
+        found.length
+          ? `Found ${found.length} diagram${found.length > 1 ? 's' : ''} on page ${current}. Double-tap one to analyze it.`
+          : `No new diagrams found on page ${current}. You can still select one by hand.`,
+      )
+    } catch (e) {
+      setNotice(`Scan failed: ${(e as Error).message}`)
+    } finally {
+      setBusy(null)
+      setScanning(false)
     }
   }
 
@@ -176,6 +218,9 @@ export function Reader({ bookHash, onExit }: Props) {
           <span className="muted small">{doc ? `${current} / ${doc.numPages}` : 'Loading…'}</span>
           <button onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.15).toFixed(2)))} aria-label="Zoom out">−</button>
           <button onClick={() => setZoom((z) => Math.min(3, +(z + 0.15).toFixed(2)))} aria-label="Zoom in">+</button>
+          <button onClick={scanPage} disabled={!doc || scanning || selecting} title="Find diagrams on the page in view">
+            {scanning ? 'Scanning…' : '⌕ Find diagrams'}
+          </button>
           <button className={selecting ? 'primary' : ''} onClick={() => setSelecting(!selecting)} disabled={!doc}>
             {selecting ? 'Cancel' : '⬚ Select diagram'}
           </button>

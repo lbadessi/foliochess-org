@@ -4,7 +4,8 @@ Read chess books in the browser and analyze any diagram. Open a PDF, drag a
 box around a diagram, and the position opens on an analysis board with
 Stockfish. Everything runs on your device: the book never leaves the browser.
 
-Status: early. Works today: PDF reading, manual diagram selection, in-browser
+Status: early. Works today: PDF reading, manual diagram selection, a "Find diagrams"
+page scan (interim, classic board finder), in-browser
 position recognition, position checks, orientation and side-to-move detection,
 an edit-position mode, Stockfish analysis, and a local library (IndexedDB) that
 remembers books, diagrams, corrections and reading position.
@@ -59,6 +60,7 @@ To try a model in the app without shipping it: put it in `public/` and open
 python3 scripts/make_test_pdf.py tests/fixtures/test-book.pdf   # test book with known positions
 pip install playwright
 python3 tests/e2e/manual_select.py http://localhost:5173/ tests/fixtures/test-book.pdf [model-url]
+python3 tests/e2e/auto_scan.py http://localhost:5173/ tests/fixtures/test-book.pdf
 ```
 
 ## Licenses (to decide before publishing)
