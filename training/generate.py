@@ -193,19 +193,20 @@ class DiagramFontSource:
             return False
 
 
-def load_sources():
+def load_sources(verbose=True):
     sources = []
     for f in sorted(glob.glob(os.path.join(ASSETS, "fonts", "*"))):
         if f.lower().endswith((".ttf", ".otf", ".pfb")):
             s = DiagramFontSource(f)
             if s.valid():
                 sources.append(s)
-            else:
+            elif verbose:
                 print(f"  font skipped (not Alpha layout): {os.path.basename(f)}")
     for d in sorted(glob.glob(os.path.join(ASSETS, "pieces", "*"))):
         if os.path.exists(os.path.join(d, "bP.svg")):
             sources.append(SvgSource(d))
-    for f in [
+    seen = set()
+    for f in sorted(glob.glob(os.path.join(ASSETS, "unicode", "*.ttf"))) + [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/truetype/freefont/FreeSerif.ttf",
         "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
@@ -213,7 +214,10 @@ def load_sources():
         "/System/Library/Fonts/Apple Symbols.ttf",
         "C:/Windows/Fonts/seguisym.ttf",
     ]:
+        if os.path.basename(f) in seen:
+            continue
         if os.path.exists(f) and UnicodeSource(f).valid():
+            seen.add(os.path.basename(f))
             u = UnicodeSource(f)
             u.hollow = 0.35
             sources.append(u)
@@ -450,7 +454,7 @@ def write_shard(job):
     global _SOURCES
     index, count, seed, out = job
     if _SOURCES is None:
-        _SOURCES = load_sources()
+        _SOURCES = load_sources(verbose=False)
     sources = _SOURCES
     weights = [4.0 if isinstance(s, DiagramFontSource) else 1.0 for s in sources]
     rng = random.Random(seed)

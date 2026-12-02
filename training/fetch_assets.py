@@ -37,6 +37,12 @@ SETS = {
 }
 COMMERCIAL_SAFE = {"GPLv2+", "GPLv3+", "AGPLv3+", "MIT", "Apache-2.0", "CC0", "CC-BY-4.0", "CC-BY-SA-4.0", "freeware"}
 
+# Ordinary fonts that contain the Unicode chess glyphs (U+2654..265F).
+UNICODE_FONTS = {
+    "NotoSansSymbols2-Regular.ttf": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf",  # OFL
+}
+DEJAVU_ZIP = "https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip"  # free license
+
 FONT_ZIPS = [
     # CTAN "enpassant" bundle: 26 Type 1 diagram fonts (LPPL; check authors before commercial use).
     "https://mirrors.ctan.org/fonts/chess/enpassant.zip",
@@ -74,6 +80,28 @@ def fetch_sets(commercial_safe: bool):
     print(f"piece sets: {ok}")
 
 
+def fetch_unicode_fonts():
+    d = os.path.join(ROOT, "unicode")
+    os.makedirs(d, exist_ok=True)
+    for name, url in UNICODE_FONTS.items():
+        if not os.path.exists(os.path.join(d, name)):
+            try:
+                with open(os.path.join(d, name), "wb") as f:
+                    f.write(get(url))
+            except Exception as e:  # noqa: BLE001
+                print(f"  skip {name}: {e}")
+    if not os.path.exists(os.path.join(d, "DejaVuSans.ttf")):
+        try:
+            with zipfile.ZipFile(io.BytesIO(get(DEJAVU_ZIP, timeout=120))) as z:
+                for n in z.namelist():
+                    if n.endswith(("/DejaVuSans.ttf", "/DejaVuSerif.ttf", "/DejaVuSansMono.ttf")):
+                        with open(os.path.join(d, os.path.basename(n)), "wb") as f:
+                            f.write(z.read(n))
+        except Exception as e:  # noqa: BLE001
+            print(f"  skip DejaVu: {e}")
+    print(f"unicode fonts: {len(os.listdir(d))}")
+
+
 def fetch_fonts():
     d = os.path.join(ROOT, "fonts")
     os.makedirs(d, exist_ok=True)
@@ -97,6 +125,7 @@ if __name__ == "__main__":
     ap.add_argument("--commercial-safe", action="store_true", help="skip non-commercial / unclear sets")
     a = ap.parse_args()
     fetch_sets(a.commercial_safe)
+    fetch_unicode_fonts()
     if not a.no_fonts:
         fetch_fonts()
     sys.exit(0)
