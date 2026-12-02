@@ -9,7 +9,8 @@ page scan (interim, classic board finder), in-browser
 position recognition, position checks, orientation and side-to-move detection,
 an edit-position mode, Stockfish analysis, and a local library (IndexedDB) that
 remembers books, diagrams, corrections and reading position.
-Next: auto-detecting diagrams on whole pages, then optional sign-in and sync.
+Opening a book finds every diagram once in the background (progress bar, pause, resumes where it stopped); reopening it is instant.
+Next: notes and bookmarks, EPUB/DJVU, then optional sign-in and sync.
 
 ## Run it
 

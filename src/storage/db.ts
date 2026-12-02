@@ -12,6 +12,8 @@ export interface BookRecord {
   addedAt: number
   openedAt: number
   lastPage: number
+  /** Pages 1..scannedUpTo have been searched for diagrams (process-once). */
+  scannedUpTo?: number
   file: Blob
 }
 

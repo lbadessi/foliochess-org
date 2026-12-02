@@ -20,6 +20,8 @@ export function Reader({ bookHash, onExit }: Props) {
   const [aspect, setAspect] = useState(1.414)
   const [error, setError] = useState<string | null>(null)
   const [diagrams, setDiagrams] = useState<Diagram[]>([])
+  // Mirror of `diagrams` for long-running loops, which would otherwise see stale state.
+  const diagramsRef = useRef<Diagram[]>([])
   const [active, setActive] = useState<{ diagram: Diagram; startInEdit: boolean } | null>(null)
   const [selecting, setSelecting] = useState(false)
   const [busy, setBusy] = useState<{ page: number; rect: NormRect } | null>(null)
@@ -30,6 +32,9 @@ export function Reader({ bookHash, onExit }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [viewWidth, setViewWidth] = useState(800)
   const restored = useRef(false)
+  useEffect(() => {
+    diagramsRef.current = diagrams
+  }, [diagrams])
 
   // Load the book from IndexedDB.
   useEffect(() => {
@@ -47,8 +52,8 @@ export function Reader({ bookHash, onExit }: Props) {
         if (cancelled) return
         const first = await d.getPage(1)
         setAspect(first.view[3] / first.view[2])
-        setDoc(d)
         setDiagrams(await listDiagrams(bookHash))
+        setDoc(d)
         await updateBook(bookHash, { openedAt: Date.now(), pageCount: d.numPages })
       } catch (e) {
         setError(`Could not open this PDF: ${(e as Error).message}`)
@@ -153,30 +158,39 @@ export function Reader({ bookHash, onExit }: Props) {
     }
   }
 
-  /** Interim auto-detection for the page in view (the trained detector will replace it). */
+  /** Find and read every diagram on one page; returns how many were added. */
+  async function scanOne(pageNumber: number): Promise<number> {
+    if (!doc) return 0
+    const page = await doc.getPage(pageNumber)
+    const onPage = () => diagramsRef.current.filter((x) => x.page === pageNumber)
+    const rects = (await findDiagramRects(page)).filter((r) => !onPage().some((k) => overlaps(k.rect, r)))
+    let added = 0
+    for (const rect of rects) {
+      setBusy({ page: pageNumber, rect })
+      // Boxes that look like a board are kept even when the read is doubtful:
+      // they get an orange outline and open in the editor.
+      const { diagram, read } = await readRect(page, rect, true)
+      if (read && !onPage().some((k) => overlaps(k.rect, diagram.rect))) {
+        await putDiagram(diagram)
+        diagramsRef.current = [...diagramsRef.current, diagram]
+        setDiagrams((ds) => [...ds, diagram])
+        added++
+      }
+    }
+    setBusy(null)
+    return added
+  }
+
+  /** Re-scan the page in view (e.g. after removing a wrong diagram). */
   async function scanPage() {
     if (!doc) return
     setScanning(true)
     setNotice(null)
     try {
-      const page = await doc.getPage(current)
-      const known = diagrams.filter((x) => x.page === current)
-      const rects = (await findDiagramRects(page)).filter((r) => !known.some((k) => overlaps(k.rect, r)))
-      const found: Diagram[] = []
-      for (const rect of rects) {
-        setBusy({ page: current, rect })
-        // Boxes that look like a board are kept even when the read is doubtful:
-        // they get an orange outline and open in the editor.
-        const { diagram, read } = await readRect(page, rect, true)
-        if (read && !known.some((k) => overlaps(k.rect, diagram.rect)) && !found.some((k) => overlaps(k.rect, diagram.rect))) {
-          await putDiagram(diagram)
-          found.push(diagram)
-          setDiagrams((ds) => [...ds, diagram])
-        }
-      }
+      const n = await scanOne(current)
       setNotice(
-        found.length
-          ? `Found ${found.length} diagram${found.length > 1 ? 's' : ''} on page ${current}. Double-tap one to analyze it.`
+        n
+          ? `Found ${n} diagram${n > 1 ? 's' : ''} on page ${current}. Double-tap one to analyze it.`
           : `No new diagrams found on page ${current}. You can still select one by hand.`,
       )
     } catch (e) {
@@ -186,6 +200,48 @@ export function Reader({ bookHash, onExit }: Props) {
       setScanning(false)
     }
   }
+
+  // Process the whole book once, in the background, resuming where it stopped.
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const [paused, setPaused] = useState(false)
+  const pausedRef = useRef(false)
+  useEffect(() => {
+    pausedRef.current = paused
+  }, [paused])
+  useEffect(() => {
+    if (!doc) return
+    let stopped = false
+    ;(async () => {
+      const book = await getBook(bookHash)
+      let next = (book?.scannedUpTo ?? 0) + 1
+      if (next > doc.numPages) return
+      while (next <= doc.numPages && !stopped) {
+        if (pausedRef.current) {
+          await new Promise((r) => setTimeout(r, 300))
+          continue
+        }
+        setProgress({ done: next - 1, total: doc.numPages })
+        try {
+          await scanOne(next)
+        } catch (e) {
+          console.warn(`page ${next}: ${(e as Error).message}`)
+        }
+        if (stopped) break
+        await updateBook(bookHash, { scannedUpTo: next })
+        next++
+        await new Promise((r) => setTimeout(r, 0)) // let the UI breathe between pages
+      }
+      if (!stopped) {
+        setProgress(null)
+        const n = diagramsRef.current.length
+        setNotice(`Book processed: ${n} diagram${n === 1 ? '' : 's'} found. Double-tap any diagram to analyze it.`)
+      }
+    })()
+    return () => {
+      stopped = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc, bookHash])
 
   async function saveCorrection(d: Diagram, next: Pick<Diagram, 'placement' | 'sideToMove' | 'orientation'>) {
     const updated: Diagram = {
@@ -227,7 +283,7 @@ export function Reader({ bookHash, onExit }: Props) {
           <span className="muted small">{doc ? `${current} / ${doc.numPages}` : 'Loading…'}</span>
           <button onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.15).toFixed(2)))} aria-label="Zoom out">−</button>
           <button onClick={() => setZoom((z) => Math.min(3, +(z + 0.15).toFixed(2)))} aria-label="Zoom in">+</button>
-          <button onClick={scanPage} disabled={!doc || scanning || selecting} title="Find diagrams on the page in view">
+          <button onClick={scanPage} disabled={!doc || scanning || selecting || (!!progress && !paused)} title="Search the page in view again">
             {scanning ? 'Scanning…' : '⌕ Find diagrams'}
           </button>
           <button className={selecting ? 'primary' : ''} onClick={() => setSelecting(!selecting)} disabled={!doc}>
@@ -236,6 +292,15 @@ export function Reader({ bookHash, onExit }: Props) {
         </div>
       </header>
 
+      {progress && (
+        <div className="progress" role="status">
+          <div className="progress-bar" style={{ width: `${(100 * progress.done) / progress.total}%` }} />
+          <span>
+            {paused ? 'Paused' : 'Finding diagrams'}: page {progress.done + 1} of {progress.total} · {diagrams.length} found
+          </span>
+          <button onClick={() => setPaused(!paused)}>{paused ? 'Resume' : 'Pause'}</button>
+        </div>
+      )}
       {selecting && <div className="hint">Drag a box around a diagram. Include the coordinates if the book prints them.</div>}
       {notice && (
         <div className="hint warn-hint" onClick={() => setNotice(null)}>
