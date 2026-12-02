@@ -8,11 +8,12 @@ import type { Orientation } from '../chess/types'
 const base = import.meta.env.BASE_URL
 let recognizer: Recognizer | null = null
 
-// Book-trained model from training/ (v1: 40k generated diagrams, 10 epochs on a
-// Kaggle T4, 98.6% of squares on held-out diagrams). Same input/output as
+// Book-trained model from training/ (v2: 40k generated diagrams with CTAN book
+// fonts, piece sets and Unicode glyphs; 10 epochs on a Kaggle T4; 98.6% of squares
+// on held-out diagrams; 4/4 test-book diagrams exact). Same input/output as
 // fenshot's baseline, which stays available as ?model=vendor/models/chess-tiles-v2.onnx.
 // `?model=<url>` overrides it, for comparing models on the same book.
-const DEFAULT_MODEL = `${base}models/book-tiles-v1.onnx`
+const DEFAULT_MODEL = `${base}models/book-tiles-v2.onnx`
 
 function get(): Recognizer {
   const override = new URLSearchParams(location.search).get('model')
