@@ -1,32 +1,69 @@
-# React + TypeScript + Vite
+# Chess eBook Reader
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Read chess books in the browser and analyze any diagram. Open a PDF, drag a
+box around a diagram, and the position opens on an analysis board with
+Stockfish. Everything runs on your device: the book never leaves the browser.
 
-Currently, two official plugins are available:
+Status: early. Works today: PDF reading, manual diagram selection, in-browser
+position recognition, position checks, orientation and side-to-move detection,
+an edit-position mode, Stockfish analysis, and a local library (IndexedDB) that
+remembers books, diagrams, corrections and reading position.
+Next: auto-detecting diagrams on whole pages, then optional sign-in and sync.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Run it
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install        # also copies Stockfish, the model and ONNX Runtime into public/vendor
+npm run dev        # http://localhost:5173
+npm run build      # static site in dist/, deployable to any static host
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## How it works
+
+1. **Render**: pdf.js draws each page (only pages near the screen).
+2. **Select**: you drag a box around a diagram; only that region is rendered at high resolution.
+3. **Read**: the board is found inside the box and cut into 64 squares; a small CNN
+   (ONNX Runtime Web, ~1.3 MB) classifies each square as empty or one of 12 pieces.
+4. **Check**: one king per side, no pawns on the first or last rank, the side not to move
+   is not in check. Doubtful squares are outlined in the editor.
+5. **Orientation**: from the a–h labels in the PDF's text layer when present, otherwise
+   from pawn direction; a rotate button fixes the rest.
+6. **Side to move**: from captions like "White to move" / "Black to play" (also FR, DE, ES, NL)
+   near the diagram, otherwise White, with a toggle.
+7. **Analyze**: react-chessboard + chess.js + Stockfish 19 lite (single-threaded, Web Worker).
+
+A book is identified by the SHA-256 of its file, so reopening it (or another copy of the
+same file) restores its diagrams instantly.
+
+## Recognition model
+
+The app ships with the baseline square classifier from
+[fenshot](https://github.com/scoriiu/fenshot) (MIT). `training/` builds our own
+book-trained model in the same input/output format, so it is a drop-in replacement:
+
+```bash
+pip install pillow numpy cairosvg torch onnx onnxscript
+python3 training/fetch_assets.py                  # lichess piece sets + CTAN diagram fonts
+python3 training/generate.py --boards 16 --preview training/out/preview.png
+python3 training/generate.py --boards 40000       # book-style diagrams with print/scan noise
+python3 training/train.py                         # writes training/out/tilenet.onnx
+```
+
+Or open `training/train_colab.ipynb` on Google Colab or Kaggle for a free GPU.
+To try a model in the app without shipping it: put it in `public/` and open
+`http://localhost:5173/?model=/your-model.onnx`.
+
+## Tests
+
+```bash
+python3 scripts/make_test_pdf.py tests/fixtures/test-book.pdf   # test book with known positions
+pip install playwright
+python3 tests/e2e/manual_select.py http://localhost:5173/ tests/fixtures/test-book.pdf [model-url]
+```
+
+## Licenses (to decide before publishing)
+
+The repository is private and has no license yet. Components:
+Stockfish.js (GPL-3.0), pdf.js (Apache-2.0), chess.js (BSD-2), react-chessboard (MIT),
+ONNX Runtime Web (MIT), fenshot model and training script (MIT).
+Training fonts and piece sets are downloaded at training time and never committed or shipped.

@@ -1,7 +1,7 @@
 """End-to-end check: open the test book, drag a box around each known diagram,
 and compare what the app stored with the truth file. Also checks Stockfish runs.
 
-Usage: python3 tests/e2e/manual_select.py http://localhost:5173/ tests/fixtures/test-book.pdf
+Usage: python3 tests/e2e/manual_select.py http://localhost:5173/ tests/fixtures/test-book.pdf [model-url]
 """
 import json
 import sys
@@ -9,6 +9,8 @@ import sys
 from playwright.sync_api import sync_playwright
 
 url, pdf = sys.argv[1], sys.argv[2]
+if len(sys.argv) > 3:
+    url += "?model=" + sys.argv[3]
 truth = json.load(open(pdf.replace(".pdf", ".json")))
 failures = 0
 

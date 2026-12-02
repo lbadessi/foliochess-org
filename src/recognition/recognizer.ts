@@ -8,9 +8,14 @@ import type { Orientation } from '../chess/types'
 const base = import.meta.env.BASE_URL
 let recognizer: Recognizer | null = null
 
+// The book-trained model (training/) when it ships, else fenshot's baseline.
+// `?model=<url>` overrides it, for comparing models on the same book.
+const DEFAULT_MODEL = `${base}vendor/models/chess-tiles-v2.onnx`
+
 function get(): Recognizer {
+  const override = new URLSearchParams(location.search).get('model')
   recognizer ??= createRecognizer({
-    modelUrl: new URL(`${base}vendor/models/chess-tiles-v2.onnx`, location.href).href,
+    modelUrl: new URL(override ?? DEFAULT_MODEL, location.href).href,
     wasmPaths: {
       mjs: new URL(`${base}vendor/ort/ort-wasm-simd-threaded.mjs`, location.href).href,
       wasm: new URL(`${base}vendor/ort/ort-wasm-simd-threaded.wasm`, location.href).href,
