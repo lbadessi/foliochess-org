@@ -13,7 +13,7 @@ Output shards are compatible with fenshot's train.py and ours:
     python3 training/generate.py --boards 8 --preview training/out/preview.png
 
 Piece sources (whatever is in training/assets/, see fetch_assets.py):
-  - diagram fonts (.ttf/.otf/.pfb) in the Alpha/Marroquin layout
+  - diagram fonts (.ttf/.otf/.pfb) in a known keyboard layout (see LAYOUTS)
   - lichess SVG piece sets
   - Unicode chess glyphs in system fonts (always available)
 """
@@ -136,51 +136,81 @@ class SvgSource:
     draws_squares = False
 
 
-class DiagramFontSource:
-    """Classic diagram fonts (Merida, Leipzig, Alpha, Cases, ...). In the
-    Alpha/Marroquin keyboard layout one character is a whole square, piece
-    and hatching included: lowercase = on a light square, uppercase = on a
-    dark square; white p n b r q k, black o m v t w l; '+' = empty dark."""
+# Keyboard layouts of chess diagram fonts. Each maps a piece (FEN letter) to
+# (character on a light square, character on a dark square); "1" = empty.
+LAYOUTS = {
+    # Marroquin fonts from En Passant (Merida, Leipzig, Cases, ...).
+    "marroquin": {
+        "K": ("k", "K"), "Q": ("q", "Q"), "R": ("r", "R"), "B": ("b", "B"), "N": ("n", "N"), "P": ("p", "P"),
+        "k": ("l", "L"), "q": ("w", "W"), "r": ("t", "T"), "b": ("v", "V"), "n": ("m", "M"), "p": ("o", "O"),
+        "1": (" ", "+"),
+    },
+    # CTAN enpassant "-raw" Type 1 fonts (alpha, berlin): Bentzen's Alpha layout.
+    "alpha-raw": {
+        "K": ("k", "K"), "Q": ("q", "Q"), "R": ("r", "R"), "B": ("b", "B"), "N": ("h", "H"), "P": ("p", "P"),
+        "k": ("l", "L"), "q": ("w", "W"), "r": ("t", "T"), "b": ("n", "N"), "n": ("j", "J"), "p": ("o", "O"),
+        "1": (" ", "+"),
+    },
+    # skaknew / AlphaDia (CTAN skaknew), the LaTeX skak package's diagram fonts.
+    "skak": {
+        "K": ("K", "J"), "Q": ("Q", "L"), "R": ("R", "S"), "B": ("B", "A"), "N": ("N", "M"), "P": ("P", "O"),
+        "k": ("k", "j"), "q": ("q", "l"), "r": ("r", "s"), "b": ("b", "a"), "n": ("n", "m"), "p": ("p", "o"),
+        "1": (" ", "Z"),
+    },
+    # Original skak (skak-k6 in CTAN enpassant).
+    "skak-old": {
+        "K": ("k", "i"), "Q": ("d", "e"), "R": ("t", "y"), "B": ("l", "o"), "N": ("s", "w"), "P": ("b", "g"),
+        "k": ("K", "I"), "q": ("D", "E"), "r": ("T", "Y"), "b": ("L", "O"), "n": ("S", "W"), "p": ("B", "G"),
+        "1": (" ", "r"),
+    },
+}
 
-    WHITE = {"P": "p", "N": "n", "B": "b", "R": "r", "Q": "q", "K": "k"}
-    BLACK = {"p": "o", "n": "m", "b": "v", "r": "t", "q": "w", "k": "l"}
+
+class DiagramFontSource:
+    """Classic diagram fonts: one character is a whole square, piece and
+    hatching included. The layout (which key is which piece) differs between
+    font families; `detect()` finds the one that fits, or None."""
+
+    draws_squares = True
 
     def __init__(self, path):
         self.path = path
         self.name = "font:" + os.path.basename(path)
-
-    draws_squares = True
-
-    def char(self, label: str, dark: bool) -> str:
-        if label == "1":
-            return "+" if dark else " "
-        c = self.WHITE.get(label) or self.BLACK[label]
-        return c.upper() if dark else c
+        self.layout = None
 
     def square(self, label: str, dark: bool, size: int) -> Image.Image:
         font = ImageFont.truetype(self.path, size)
         im = Image.new("L", (size, size), 255)
         d = ImageDraw.Draw(im)
-        ch = self.char(label, dark)
+        ch = self.layout[label][1 if dark else 0]
         if ch != " ":
             box = d.textbbox((0, 0), ch, font=font)
-            # Glyphs are designed square; centre the ink box in the cell.
             w, h = box[2] - box[0], box[3] - box[1]
             d.text(((size - w) / 2 - box[0], (size - h) / 2 - box[1]), ch, font=font, fill=0)
         return im
 
-    def valid(self) -> bool:
-        """Skip fonts that don't use this layout: every glyph must have ink,
-        and the 26 glyphs must look different from each other."""
+    def detect(self):
+        for name, layout in LAYOUTS.items():
+            self.layout = layout
+            if self._valid():
+                return name
+        self.layout = None
+        return None
+
+    def _valid(self) -> bool:
+        """Every square glyph has ink (except the empty light square), the 25
+        glyphs all differ, and dark squares are darker than light ones."""
         try:
-            imgs = []
+            imgs, light_ink, dark_ink = [], [], []
             for dark in (False, True):
                 for label in LABELS:
                     if label == "1" and not dark:
                         continue
                     a = np.asarray(self.square(label, dark, 48), dtype=np.float32)
-                    if (a < 128).mean() < 0.02:
+                    ink = (a < 128).mean()
+                    if ink < 0.02:
                         return False
+                    (dark_ink if dark else light_ink).append(ink)
                     imgs.append(a)
             flat = np.stack([i.ravel() for i in imgs])
             for i in range(len(flat)):
@@ -188,20 +218,28 @@ class DiagramFontSource:
                 diff[i] = 1e9
                 if diff.min() < 3:
                     return False
-            return True
+            return float(np.mean(dark_ink)) > float(np.mean(light_ink))
         except Exception:  # noqa: BLE001 - unreadable font
             return False
 
 
 def load_sources(verbose=True):
     sources = []
-    for f in sorted(glob.glob(os.path.join(ASSETS, "fonts", "*"))):
+    fonts = sorted(glob.glob(os.path.join(ASSETS, "fonts", "*")))
+    stems = {os.path.splitext(f)[0] for f in fonts if f.lower().endswith((".otf", ".ttf"))}
+    for f in fonts:
+        # Same design shipped as .otf and .pfb: use it once.
+        if f.lower().endswith(".pfb") and os.path.splitext(f)[0] in stems:
+            continue
         if f.lower().endswith((".ttf", ".otf", ".pfb")):
             s = DiagramFontSource(f)
-            if s.valid():
+            layout = s.detect()
+            if layout:
                 sources.append(s)
+                if verbose:
+                    print(f"  font {os.path.basename(f)}: {layout} layout")
             elif verbose:
-                print(f"  font skipped (not Alpha layout): {os.path.basename(f)}")
+                print(f"  font skipped (unknown layout or not a diagram font): {os.path.basename(f)}")
     for d in sorted(glob.glob(os.path.join(ASSETS, "pieces", "*"))):
         if os.path.exists(os.path.join(d, "bP.svg")):
             sources.append(SvgSource(d))
