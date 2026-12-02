@@ -31,3 +31,4 @@ training/assets
 training/data
 training/out
 public/models/*-proof.onnx
+__pycache__/
