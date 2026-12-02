@@ -87,12 +87,17 @@ class UnicodeSource:
         self.path = path
         self.name = "unicode:" + os.path.basename(path)
 
+    #: Share of white pieces drawn as bare outlines, so the square's hatching
+    #: shows through them (some books and PDF exports print them that way).
+    hollow = 0.0
+
     def piece(self, p: str, size: int, on_dark: bool) -> Image.Image:
         font = ImageFont.truetype(self.path, int(size * 0.9))
         im = Image.new("LA", (size, size), (255, 0))
         d = ImageDraw.Draw(im)
         if p.isupper():
-            d.text((size / 2, size * 0.52), self.BLACK[p.lower()], font=font, fill=(255, 255), anchor="mm")
+            if not (on_dark and random.random() < self.hollow):
+                d.text((size / 2, size * 0.52), self.BLACK[p.lower()], font=font, fill=(255, 255), anchor="mm")
             d.text((size / 2, size * 0.52), self.WHITE[p], font=font, fill=(0, 255), anchor="mm")
         else:
             d.text((size / 2, size * 0.52), self.BLACK[p], font=font, fill=(0, 255), anchor="mm")
@@ -209,7 +214,9 @@ def load_sources():
         "C:/Windows/Fonts/seguisym.ttf",
     ]:
         if os.path.exists(f) and UnicodeSource(f).valid():
-            sources.append(UnicodeSource(f))
+            u = UnicodeSource(f)
+            u.hollow = 0.35
+            sources.append(u)
     return sources
 
 
@@ -448,6 +455,7 @@ def write_shard(job):
     weights = [4.0 if isinstance(s, DiagramFontSource) else 1.0 for s in sources]
     rng = random.Random(seed)
     np.random.seed(seed % 2**32)
+    random.seed(seed)
     buf, lines = [], []
     for _ in range(count):
         src = rng.choices(sources, weights)[0]
