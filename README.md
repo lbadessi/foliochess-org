@@ -10,7 +10,7 @@ position recognition, position checks, orientation and side-to-move detection,
 an edit-position mode, Stockfish analysis, and a local library (IndexedDB) that
 remembers books, diagrams, corrections and reading position.
 Opening a book finds every diagram once in the background (progress bar, pause, resumes where it stopped),
-several pages at once in Web Workers; reopening it is instant. A 67-page book takes about 20 seconds.
+several pages at once in Web Workers; reopening it is instant. A 67-page book takes about 13 seconds.
 Next: notes and bookmarks, EPUB/DJVU, then optional sign-in and sync.
 
 ## Run it

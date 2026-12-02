@@ -8,7 +8,7 @@ import {
   recognizeGray,
   resolveOrientation,
   rgbaToGray,
-  snapCorners,
+  type BoardCorners,
   type GrayImage,
   type TileClassifier,
 } from '@scoriiu/fenshot'
@@ -76,18 +76,28 @@ const plausible = (placement: string) =>
 async function read(image: Blob, hint: Hint | null) {
   const gray = await toGray(image)
   const classify = await classifier(gray)
-  const scan = await recognizeGray(gray, classify)
-  let best = scan && { ...scan, corners: scan.corners }
-  if (hint && (!scan || !scan.reliable || !scan.plausible)) {
-    const box = { x0: hint.x0 * gray.width, y0: hint.y0 * gray.height, x1: hint.x1 * gray.width, y1: hint.y1 * gray.height }
-    const candidates = [snapCorners(gray, box), box]
-    for (const c of candidates) {
-      const r = await classify(c)
-      const ok = plausible(r.placement)
-      const better = !best || (ok && !best.plausible) || (ok === best.plausible && r.meanConfidence > best.meanConfidence)
-      if (better) best = { ...r, corners: c, plausible: ok, reliable: ok && r.minConfidence >= CONFIDENCE_FLOOR }
-    }
+  type Read = Awaited<ReturnType<TileClassifier>> & { corners: BoardCorners; plausible: boolean; reliable: boolean }
+  const st: { best: Read | null } = { best: null }
+  const consider = (r: Read) => {
+    const b = st.best
+    if (!b || (r.plausible && !b.plausible) || (r.plausible === b.plausible && r.meanConfidence > b.meanConfidence)) st.best = r
   }
+  const hintReads = async () => {
+    if (!hint) return
+    const box = { x0: hint.x0 * gray.width, y0: hint.y0 * gray.height, x1: hint.x1 * gray.width, y1: hint.y1 * gray.height }
+    const r = await classify(box)
+    const ok = plausible(r.placement)
+    consider({ ...r, corners: box, plausible: ok, reliable: ok && r.minConfidence >= CONFIDENCE_FLOOR })
+  }
+  // The page detector already boxed the board: read that box first (one model run,
+  // enough for about half the boards).
+  // Only when that read is doubtful, run fenshot's full search inside the crop.
+  await hintReads()
+  if (!st.best?.reliable) {
+    const scan = await recognizeGray(gray, classify)
+    if (scan) consider({ ...scan })
+  }
+  const best = st.best
   return best && { ...best, frame: { width: gray.width, height: gray.height } }
 }
 
