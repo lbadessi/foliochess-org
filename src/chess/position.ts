@@ -105,6 +105,14 @@ export function checkPosition(placement: string, side: Side): PositionCheck {
   return { ok: problems.length === 0, problems }
 }
 
+/** When no caption says who moves: if the side that would not be moving is in
+ *  check, it must be that side's move. Returns the side to use and where it came from. */
+export function settleSide(placement: string, side: Side, source: 'caption' | 'default' | 'check' | 'user') {
+  if (source !== 'default' || checkPosition(placement, side).ok) return { side, source }
+  const other: Side = side === 'w' ? 'b' : 'w'
+  return checkPosition(placement, other).ok ? { side: other, source: 'check' as const } : { side, source }
+}
+
 /** Read "White to move" style captions. Returns null when nothing matches. */
 export function sideFromCaption(text: string): Side | null {
   const t = text.toLowerCase().replace(/\s+/g, ' ')

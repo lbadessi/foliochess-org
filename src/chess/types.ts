@@ -22,7 +22,7 @@ export interface Diagram {
   orientation: Orientation
   sideToMove: Side
   /** Where the side to move came from. */
-  sideSource: 'caption' | 'default' | 'user'
+  sideSource: 'caption' | 'default' | 'check' | 'user'
   /** Lowest per-square confidence from the recognizer (0..1). */
   minConfidence: number
   /** Per-square confidence in A1..H8 order, for highlighting doubtful squares. */

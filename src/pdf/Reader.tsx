@@ -6,13 +6,20 @@ import { classic, findDiagramRects, overlaps } from './detect'
 import { AnalysisPanel } from '../analysis/AnalysisPanel'
 import { recognizeDiagram, warmUpRecognizer } from '../recognition/recognizer'
 import { VISION_LANES } from '../recognition/vision'
-import { sideFromCaption } from '../chess/position'
+import { settleSide, sideFromCaption } from '../chess/position'
 import type { Diagram, NormRect } from '../chess/types'
 import { getBook, listDiagrams, putDiagram, deleteDiagram, updateBook, StorageFullError } from '../storage/db'
 
 interface Props {
   bookHash: string
   onExit: () => void
+}
+
+/** Diagrams saved before the side-to-move rule existed get it applied when loaded. */
+function settled(d: Diagram): Diagram {
+  if (d.corrected) return d
+  const s = settleSide(d.placement, d.sideToMove, d.sideSource)
+  return s.side === d.sideToMove ? d : { ...d, sideToMove: s.side, sideSource: s.source }
 }
 
 export function Reader({ bookHash, onExit }: Props) {
@@ -57,7 +64,7 @@ export function Reader({ bookHash, onExit }: Props) {
         if (cancelled) return
         const first = await d.getPage(1)
         setAspect(first.view[3] / first.view[2])
-        setDiagrams(await listDiagrams(bookHash))
+        setDiagrams((await listDiagrams(bookHash)).map(settled))
         setDoc(d)
         await updateBook(bookHash, { openedAt: Date.now(), pageCount: d.numPages })
       } catch (e) {
@@ -141,6 +148,7 @@ export function Reader({ bookHash, onExit }: Props) {
     const caption = await captionText(page, rect)
     const captionSide = sideFromCaption(caption)
     const now = Date.now()
+    const side = settleSide(read?.placement ?? '8/8/8/8/8/8/8/8', captionSide ?? 'w', captionSide ? 'caption' : 'default')
     const diagram: Diagram = {
       id: crypto.randomUUID(),
       bookHash,
@@ -148,8 +156,8 @@ export function Reader({ bookHash, onExit }: Props) {
       rect,
       placement: read?.placement ?? '8/8/8/8/8/8/8/8',
       orientation: read?.orientation ?? 'white',
-      sideToMove: captionSide ?? 'w',
-      sideSource: captionSide ? 'caption' : 'default',
+      sideToMove: side.side,
+      sideSource: side.source,
       minConfidence: read?.minConfidence ?? 0,
       confidences: read?.confidences ?? [],
       corrected: false,
@@ -359,7 +367,7 @@ export function Reader({ bookHash, onExit }: Props) {
 
   const d = active?.diagram
   const showPanel = wide ? panelOpen : !!active
-  const sideNote = d ? { caption: 'side to move from caption', default: 'side to move not printed', user: 'side to move set by you' }[d.sideSource] : ''
+  const sideNote = d ? { caption: 'side to move from caption', default: 'side to move not printed', check: `${d.sideToMove === 'w' ? 'White' : 'Black'} to move (in check)`, user: 'side to move set by you' }[d.sideSource] : ''
 
   return (
     <div className={`reader${showPanel ? ' with-panel' : ''}`}>
