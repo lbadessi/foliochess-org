@@ -15,3 +15,11 @@
 .license { font-size: 11px; color: var(--h-gold); border: 1px solid var(--h-line); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
 .facts strong { color: var(--h-ink); }
 .small-note { font-size: .82rem; color: var(--h-muted); }
+.contact-context { background: var(--h-card); border: 1px dashed var(--h-line); border-radius: 10px; padding: 10px 12px; font-size: .85rem; margin-top: 18px; }
+.contact-context span { color: var(--h-muted); }
+.contact-context pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-all; color: var(--h-ink); font-size: .8rem; }
+.contact-card { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin: 24px 0 16px; padding: 18px; background: var(--h-card); border: 1px solid var(--h-line); border-radius: 12px; }
+.contact-card .cta { text-decoration: none; }
+.contact-address { display: flex; align-items: center; gap: 10px; color: var(--h-ink); }
+.contact-address .pill { cursor: pointer; background: transparent; }
+.info-body .contact-card a.cta { color: #2a2118; }

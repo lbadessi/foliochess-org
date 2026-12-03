@@ -171,7 +171,7 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
 
         <footer className="home-foot mono">
           <span>
-            Analysis powered by Stockfish · <a href="#/credits">Credits &amp; licenses</a> · <a href="#/privacy">Privacy</a>
+            Analysis powered by Stockfish · <a href="#/credits">Credits &amp; licenses</a> · <a href="#/privacy">Privacy</a> · <a href="#/contact">Contact</a>
           </span>
           <span>Project by Salmane Lbadessi</span>
         </footer>

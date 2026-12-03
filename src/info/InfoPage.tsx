@@ -1,8 +1,9 @@
 // Credits & licenses, and privacy: static pages in the home page's style.
 import '../library/library.css'
 import './info.css'
+import { Contact } from './Contact'
 
-export type InfoPageName = 'credits' | 'privacy'
+export type InfoPageName = 'credits' | 'privacy' | 'contact'
 
 const base = import.meta.env.BASE_URL
 
@@ -40,10 +41,10 @@ export function InfoPage({ name }: { name: InfoPageName }) {
           </a>
           <a className="pill mono" href="#/">← Back to your books</a>
         </header>
-        {name === 'credits' ? <Credits /> : <Privacy />}
+        {name === 'credits' ? <Credits /> : name === 'contact' ? <Contact /> : <Privacy />}
         <footer className="home-foot mono">
           <span>
-            <a href="#/credits">Credits &amp; licenses</a> · <a href="#/privacy">Privacy</a>
+            <a href="#/credits">Credits &amp; licenses</a> · <a href="#/privacy">Privacy</a> · <a href="#/contact">Contact</a>
           </span>
           <span>Project by Salmane Lbadessi</span>
         </footer>
@@ -97,6 +98,7 @@ function Privacy() {
         <li><strong>No account.</strong> There is nothing to sign up for. Your library, diagrams, corrections and reading position are kept in this browser's storage (IndexedDB) on this device only.</li>
         <li><strong>No tracking.</strong> The site sets no cookies and has no ads or third-party trackers.</li>
         <li><strong>Leaving the site.</strong> "Open in Lichess" sends only the position (FEN) to lichess.org, and only when you click it.</li>
+        <li><strong>Contact.</strong> The Contact page links to an email address. Nothing is sent unless you send an email yourself; a misread report adds only the book's file name, the page and the position.</li>
         <li><strong>Deleting.</strong> Removing a book deletes it and its diagrams from this device. Clearing your browser's site data removes everything.</li>
       </ul>
       <p className="small-note">

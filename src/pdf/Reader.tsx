@@ -425,6 +425,7 @@ export function Reader({ bookHash, onExit }: Props) {
               onSave={(next) => saveCorrection(d, next)}
               onDelete={() => removeDiagram(d)}
               onClose={closePanel}
+              report={{ book: title, page: d.page }}
             />
           ) : (
             <AnalysisPanel

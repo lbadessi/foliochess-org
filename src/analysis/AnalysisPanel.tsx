@@ -25,7 +25,11 @@ export interface AnalysisPanelProps {
   onSave?: (next: { placement: string; sideToMove: Side; orientation: Orientation }) => void
   onDelete?: () => void
   onClose: () => void
+  /** Set for a diagram from a book: enables "Report a misread". */
+  report?: { book?: string; page?: number }
 }
+
+import { misreadHref as buildMisreadHref } from '../feedback'
 
 const PALETTE = ['K', 'Q', 'R', 'B', 'N', 'P', 'k', 'q', 'r', 'b', 'n', 'p'] as const
 const GLYPH: Record<string, string> = {
@@ -54,6 +58,14 @@ function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
 }
 
 export function AnalysisPanel(props: AnalysisPanelProps) {
+  const misreadHref = () =>
+    props.report
+      ? buildMisreadHref({
+          ...props.report,
+          fenAsRead: `${props.placement} ${props.sideToMove} - - 0 1`,
+          fenNow: `${placement} ${side} - - 0 1`,
+        })
+      : null
   const [placement, setPlacement] = useState(props.placement)
   const [side, setSide] = useState<Side>(props.sideToMove)
   const [orientation, setOrientation] = useState<Orientation>(props.orientation)
@@ -298,6 +310,11 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
               Save side to move and orientation
             </button>
           )}
+          {props.report && (
+            <a role="menuitem" href={misreadHref() ?? undefined} target="_blank" rel="noreferrer" onClick={() => setMenu(false)}>
+              Report a misread ↗
+            </a>
+          )}
           {props.onDelete && <button role="menuitem" className="danger" onClick={props.onDelete}>Remove diagram</button>}
         </div>
       )}
@@ -323,6 +340,9 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
           <p className="muted small">
             Tap a square to place the selected piece (tap again to remove). Drag pieces to move them, or off the board to delete.
             {props.confidences && ' Squares outlined in orange were hard to read.'}
+            {props.report && (
+              <> <a href={misreadHref() ?? undefined} target="_blank" rel="noreferrer">Report this misread</a> so the reader can improve.</>
+            )}
           </p>
           <div className="toolbar">
             <button onClick={() => { setPlacement(flipPlacement(placement)); setOrientation(orientation === 'white' ? 'black' : 'white') }} title="The diagram was read upside down">
