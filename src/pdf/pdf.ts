@@ -10,7 +10,16 @@ export type { PDFDocumentProxy, PDFPageProxy }
 
 /** Returns the loading task: `.promise` gives the document, `.destroy()` frees it. */
 export function openPdf(data: ArrayBuffer) {
-  return pdfjs.getDocument({ data })
+  // Absolute, because pdf.js resolves these from its worker script, not the page.
+  const vendor = new URL(`${import.meta.env.BASE_URL}vendor/pdfjs/`, location.href).href
+  return pdfjs.getDocument({
+    data,
+    // Without these, scanned books (CCITT/JBIG2/JPEG 2000 images) render blank.
+    wasmUrl: `${vendor}wasm/`,
+    cMapUrl: `${vendor}cmaps/`,
+    cMapPacked: true,
+    standardFontDataUrl: `${vendor}standard_fonts/`,
+  })
 }
 
 /** Render just the selected region (plus a small margin) at a resolution

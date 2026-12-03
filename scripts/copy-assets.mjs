@@ -26,4 +26,14 @@ for (const [from, to] of files) {
   mkdirSync(dirname(dest), { recursive: true });
   cpSync(join(nm, from), dest);
 }
+// pdf.js decoders and data (Apache-2.0, plus BSD/MIT decoder licenses shipped alongside):
+// wasm/ decodes scanned-book images (CCITT fax, JBIG2, JPEG 2000); cmaps/ and
+// standard_fonts/ cover PDFs whose fonts are not embedded.
+const dirs = [
+  ["pdfjs-dist/wasm", "pdfjs/wasm"],
+  ["pdfjs-dist/cmaps", "pdfjs/cmaps"],
+  ["pdfjs-dist/standard_fonts", "pdfjs/standard_fonts"],
+];
+for (const [from, to] of dirs) cpSync(join(nm, from), join(out, to), { recursive: true });
+
 console.log(`copied ${files.length} runtime assets to public/vendor`);
