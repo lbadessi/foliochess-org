@@ -1,6 +1,34 @@
-// Guest library: books stored in this browser only.
+// Guest library and home page: books stored in this browser only.
 import { useEffect, useRef, useState } from 'react'
 import { deleteBook, getBook, hashFile, listBooks, putBook, type BookSummary } from '../storage/db'
+import './library.css'
+
+// Cover swatches: a small checkerboard per book, its colours picked from the book's hash.
+const SWATCHES: [string, string][] = [
+  ['#f0d9b5', '#b58863'], // classic brown
+  ['#eeeed2', '#769656'], // green
+  ['#c8a27a', '#5a3d27'], // dark wood
+  ['#dee3e6', '#8ca2ad'], // blue-grey
+  ['#f3dfc1', '#a2694a'], // walnut
+  ['#e8e0f0', '#8877b7'], // lilac
+]
+
+function Cover({ hash }: { hash: string }) {
+  const [light, dark] = SWATCHES[parseInt(hash.slice(0, 4), 16) % SWATCHES.length]
+  return (
+    <div
+      className="cover"
+      aria-hidden
+      style={{ backgroundImage: `repeating-conic-gradient(${dark} 0 25%, ${light} 0 50%)` }}
+    />
+  )
+}
+
+function KnightIcon() {
+  return <span className="brand-glyph" aria-hidden>♞</span>
+}
+
+const mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`
 
 export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
   const [books, setBooks] = useState<BookSummary[] | null>(null)
@@ -34,14 +62,18 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
     setBooks(await listBooks())
   }
 
+  const total = books?.reduce((s, b) => s + b.size, 0) ?? 0
+
   return (
     <div
-      className={`library${dragOver ? ' drag' : ''}`}
+      className={`home${dragOver ? ' drag' : ''}`}
       onDragOver={(e) => {
         e.preventDefault()
         setDragOver(true)
       }}
-      onDragLeave={() => setDragOver(false)}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragOver(false)
+      }}
       onDrop={(e) => {
         e.preventDefault()
         setDragOver(false)
@@ -49,45 +81,99 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
         if (f) add(f)
       }}
     >
-      <header className="library-head">
-        <h1>♞ Chess eBook Reader</h1>
-        <p className="muted">
-          Open a chess book, select a diagram, and analyze it with Stockfish. Your books stay on this device.
-        </p>
-        <button className="primary big" onClick={() => input.current?.click()}>Open a PDF</button>
-        <input
-          ref={input}
-          type="file"
-          accept="application/pdf,.pdf"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0]
-            if (f) add(f)
-            e.target.value = ''
-          }}
-        />
-        <p className="muted small">or drop a file anywhere on this page</p>
-        {busy && <p>{busy}</p>}
-      </header>
+      <div className="home-floor" aria-hidden><div className="home-floor-plane" /></div>
+      <div className="home-corner" aria-hidden />
 
-      {books && books.length > 0 && (
-        <section>
-          <h2>Your books</h2>
-          <ul className="books">
-            {books.map((b) => (
-              <li key={b.hash}>
-                <button className="book" onClick={() => onOpen(b.hash)}>
-                  <span className="book-name">{b.name}</span>
-                  <span className="muted small">
-                    {b.pageCount ? `page ${b.lastPage} of ${b.pageCount}` : 'not opened yet'} · {(b.size / 1e6).toFixed(1)} MB
-                  </span>
-                </button>
-                <button className="icon" aria-label={`Remove ${b.name}`} onClick={() => remove(b)}>🗑</button>
-              </li>
-            ))}
-          </ul>
+      <div className="home-inner">
+        <header className="home-nav">
+          <div className="brand">
+            <span className="brand-mark"><KnightIcon /></span>
+            <span>Chess eBook Reader</span>
+          </div>
+          <span className="pill mono">
+            <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden>
+              <rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+              <path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" strokeWidth="2" />
+            </svg>
+            Books stay on this device
+          </span>
+        </header>
+
+        <section className="hero">
+          <h1>
+            <span>Read the book.</span>
+            <span className="gold">Play the position.</span>
+          </h1>
+          <p className="lede">Open a chess book, select a diagram, and analyze it with Stockfish.</p>
+          <div className="dropzone">
+            <button className="cta" onClick={() => input.current?.click()}>
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden>
+                <path d="M12 16V4M6 10l6-6 6 6M4 20h16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              Open a PDF
+            </button>
+            <input
+              ref={input}
+              type="file"
+              accept="application/pdf,.pdf"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f) add(f)
+                e.target.value = ''
+              }}
+            />
+            <p className="hint-line">{busy ?? 'or drop a file anywhere on this page'}</p>
+          </div>
         </section>
-      )}
+
+        {books && books.length > 0 && (
+          <section className="shelf">
+            <div className="shelf-head">
+              <h2>Your books</h2>
+              <span className="mono meta">
+                {books.length} book{books.length === 1 ? '' : 's'} · {mb(total)}
+              </span>
+            </div>
+            <ul className="cards">
+              {books.map((b) => {
+                const pct = b.pageCount ? Math.round((100 * b.lastPage) / b.pageCount) : 0
+                return (
+                  <li key={b.hash} className="card">
+                    <div className="card-top">
+                      <Cover hash={b.hash} />
+                      <div className="card-title">
+                        <strong>{b.name}</strong>
+                        <span className="mono meta">PDF · {mb(b.size)}</span>
+                      </div>
+                      <button className="trash" aria-label={`Remove ${b.name}`} onClick={() => remove(b)}>
+                        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden>
+                          <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </button>
+                    </div>
+                    <div className="card-progress">
+                      <div className="row">
+                        <span>{b.pageCount ? `Page ${b.lastPage} of ${b.pageCount}` : 'Not opened yet'}</span>
+                        <span className="mono">{b.pageCount ? `${pct}%` : ''}</span>
+                      </div>
+                      <div className="bar"><div style={{ width: `${pct}%` }} /></div>
+                    </div>
+                    <button className="continue" onClick={() => onOpen(b.hash)}>
+                      {b.pageCount ? 'Continue reading' : 'Start reading'} <span aria-hidden>→</span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )}
+
+        <footer className="home-foot mono">
+          <span>Analysis powered by Stockfish</span>
+          <span>Project by Salmane Lbadessi</span>
+        </footer>
+      </div>
     </div>
   )
 }
