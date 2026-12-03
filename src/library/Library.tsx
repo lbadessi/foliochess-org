@@ -88,7 +88,7 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
         <header className="home-nav">
           <div className="brand">
             <span className="brand-mark"><KnightIcon /></span>
-            <span>Chess eBook Reader</span>
+            <span>FolioChess</span>
           </div>
           <span className="pill mono">
             <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden>

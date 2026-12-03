@@ -30,7 +30,7 @@ export function InfoPage({ name }: { name: InfoPageName }) {
         <header className="home-nav">
           <a className="brand" href="#/">
             <span className="brand-mark"><span className="brand-glyph" aria-hidden>♞</span></span>
-            <span>Chess eBook Reader</span>
+            <span>FolioChess</span>
           </a>
           <a className="pill mono" href="#/">← Back to your books</a>
         </header>
@@ -51,7 +51,7 @@ function Credits() {
     <article className="info-body">
       <h1>Credits &amp; licenses</h1>
       <p>
-        Chess eBook Reader is built on these open-source projects. Thank you to their authors.
+        FolioChess is built on these open-source projects. Thank you to their authors.
       </p>
       <ul className="credits">
         {CREDITS.map((c) => (

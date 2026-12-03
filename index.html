@@ -4,8 +4,15 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Chess eBook Reader</title>
+    <title>FolioChess</title>
     <meta name="description" content="Read chess books in your browser and analyze any diagram." />
+    <link rel="canonical" href="https://foliochess.org/" />
+    <script>
+      // The old address moved to foliochess.org. Preview builds (other workers.dev names) are left alone.
+      if (location.hostname === 'chess-ebook-reader.salmanelbadessi.workers.dev') {
+        location.replace('https://foliochess.org' + location.pathname + location.search + location.hash)
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

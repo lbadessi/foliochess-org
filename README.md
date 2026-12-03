@@ -1,4 +1,6 @@
-# Chess eBook Reader
+# FolioChess
+
+Live at https://foliochess.org
 
 Read chess books in the browser and analyze any diagram. Open a PDF, drag a
 box around a diagram, and the position opens on an analysis board with
