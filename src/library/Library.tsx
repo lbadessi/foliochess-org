@@ -1,6 +1,7 @@
 // Guest library and home page: books stored in this browser only.
 import { useEffect, useRef, useState } from 'react'
-import { deleteBook, getBook, hashFile, listBooks, putBook, type BookSummary } from '../storage/db'
+import { deleteBook, getBook, hashFile, listBooks, putBook, STORAGE_FULL_MESSAGE, StorageFullError, type BookSummary } from '../storage/db'
+import { freeSpace, isPersisted, requestPersistence } from '../storage/persist'
 import './library.css'
 import { Logo } from '../brand/Logo'
 
@@ -45,10 +46,12 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
   const [books, setBooks] = useState<BookSummary[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [dragOver, setDragOver] = useState(false)
+  const [kept, setKept] = useState(false)
   const input = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     listBooks().then(setBooks)
+    isPersisted().then(setKept)
   }, [])
 
   async function add(file: File) {
@@ -60,8 +63,24 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
     const hash = await hashFile(file)
     // Same book already here (even under another name): just open it.
     if (!(await getBook(hash))) {
+      // Room for the book plus its diagrams; refuse early rather than half-save.
+      const free = await freeSpace()
+      if (free !== null && free < file.size * 1.2 + 5e6) {
+        alertBox(setBusy, STORAGE_FULL_MESSAGE, 8000)
+        return
+      }
       const now = Date.now()
-      await putBook({ hash, name: file.name.replace(/\.pdf$/i, ''), size: file.size, pageCount: 0, addedAt: now, openedAt: now, lastPage: 1, file })
+      try {
+        await putBook({ hash, name: file.name.replace(/\.pdf$/i, ''), size: file.size, pageCount: 0, addedAt: now, openedAt: now, lastPage: 1, file })
+      } catch (e) {
+        if (e instanceof StorageFullError) {
+          alertBox(setBusy, e.message, 8000)
+          return
+        }
+        throw e
+      }
+      // Ask once a book is worth keeping; browsers tie the answer to this moment.
+      setKept(await requestPersistence())
     }
     setBusy(null)
     onOpen(hash)
@@ -146,7 +165,7 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
                 e.target.value = ''
               }}
             />
-            <p className="hint-line">{busy ?? 'or drop a file anywhere on this page'}</p>
+            <p className={`hint-line${busy === STORAGE_FULL_MESSAGE ? ' warn' : ''}`}>{busy ?? 'or drop a file anywhere on this page'}</p>
           </div>
           <button className="sample-link" onClick={trySample} disabled={!!busy}>
             No book at hand? <span>Try a sample: {SAMPLE.label} →</span>
@@ -160,6 +179,7 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
               <h2>Your books</h2>
               <span className="mono meta">
                 {books.length} book{books.length === 1 ? '' : 's'} · {mb(total)}
+                {kept && <span title="Your browser has agreed not to clear these books on its own."> · kept on this device</span>}
               </span>
             </div>
             <ul className="cards">
@@ -221,7 +241,7 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
   )
 }
 
-function alertBox(set: (s: string | null) => void, msg: string) {
+function alertBox(set: (s: string | null) => void, msg: string, ms = 4000) {
   set(msg)
-  setTimeout(() => set(null), 4000)
+  setTimeout(() => set(null), ms)
 }

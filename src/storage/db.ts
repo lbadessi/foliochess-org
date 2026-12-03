@@ -24,6 +24,32 @@ interface ReaderDB extends DBSchema {
   diagrams: { key: string; value: Diagram; indexes: { byBook: string } }
 }
 
+/** Thrown when the browser refuses to save because this device is out of space. */
+export class StorageFullError extends Error {
+  constructor() {
+    super(STORAGE_FULL_MESSAGE)
+    this.name = 'StorageFullError'
+  }
+}
+
+export const STORAGE_FULL_MESSAGE =
+  "Not enough space on this device. Remove a book you've finished from your library to make room."
+
+function isQuotaError(e: unknown): boolean {
+  const err = e as { name?: string; inner?: { name?: string } } | null
+  return err?.name === 'QuotaExceededError' || err?.inner?.name === 'QuotaExceededError'
+}
+
+/** Runs a write and turns the browser's quota error into StorageFullError. */
+async function guarded<T>(write: () => Promise<T>): Promise<T> {
+  try {
+    return await write()
+  } catch (e) {
+    if (isQuotaError(e)) throw new StorageFullError()
+    throw e
+  }
+}
+
 let dbPromise: Promise<IDBPDatabase<ReaderDB>> | null = null
 
 function db() {
@@ -54,7 +80,7 @@ export async function getBook(hash: string) {
 }
 
 export async function putBook(book: BookRecord) {
-  await (await db()).put('books', book)
+  await guarded(async () => (await db()).put('books', book))
 }
 
 export async function updateBook(hash: string, patch: Partial<BookRecord>) {
@@ -79,7 +105,7 @@ export async function listDiagrams(bookHash: string): Promise<Diagram[]> {
 }
 
 export async function putDiagram(diagram: Diagram) {
-  await (await db()).put('diagrams', diagram)
+  await guarded(async () => (await db()).put('diagrams', diagram))
 }
 
 export async function deleteDiagram(id: string) {

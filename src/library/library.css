@@ -109,3 +109,4 @@
 .step-n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--h-gold); color: #2a2118; font-size: 12px; font-weight: 700; }
 @media (max-width: 720px) { .steps { grid-template-columns: 1fr; } }
 .brand-logo { display: block; flex: none; }
+.hint-line.warn { color: #f0b48c; font-weight: 600; }

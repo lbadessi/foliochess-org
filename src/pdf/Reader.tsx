@@ -8,7 +8,7 @@ import { recognizeDiagram, warmUpRecognizer } from '../recognition/recognizer'
 import { VISION_LANES } from '../recognition/vision'
 import { sideFromCaption } from '../chess/position'
 import type { Diagram, NormRect } from '../chess/types'
-import { getBook, listDiagrams, putDiagram, deleteDiagram, updateBook } from '../storage/db'
+import { getBook, listDiagrams, putDiagram, deleteDiagram, updateBook, StorageFullError } from '../storage/db'
 
 interface Props {
   bookHash: string
@@ -177,7 +177,7 @@ export function Reader({ bookHash, onExit }: Props) {
       setActive({ diagram, startInEdit: doubtful })
       setPanelOpen(true)
     } catch (e) {
-      setNotice(`Recognition failed: ${(e as Error).message}`)
+      setNotice(e instanceof StorageFullError ? e.message : `Recognition failed: ${(e as Error).message}`)
     } finally {
       setBusy(null)
     }
@@ -260,9 +260,10 @@ export function Reader({ bookHash, onExit }: Props) {
       let finished = 0
       const done = new Set<number>()
       let saving = Promise.resolve()
+      let full = false
       setProgress({ done: start - 1, total })
       const lane = async () => {
-        while (!stopped) {
+        while (!stopped && !full) {
           if (pausedRef.current) {
             await new Promise((r) => setTimeout(r, 300))
             continue
@@ -272,6 +273,11 @@ export function Reader({ bookHash, onExit }: Props) {
           try {
             await scanOne(p)
           } catch (e) {
+            if (e instanceof StorageFullError) {
+              // Leave this page unmarked so processing resumes here once there is room.
+              full = true
+              return
+            }
             console.warn(`page ${p}: ${(e as Error).message}`)
           }
           if (stopped) return
@@ -286,6 +292,11 @@ export function Reader({ bookHash, onExit }: Props) {
       }
       await Promise.all(Array.from({ length: VISION_LANES }, lane))
       await saving
+      if (full && !stopped) {
+        setProgress(null)
+        setNotice(`Diagram finding stopped: ${new StorageFullError().message} It will continue the next time you open this book.`)
+        return
+      }
       if (!stopped) {
         setProgress(null)
         const n = diagramsRef.current.length
@@ -321,7 +332,12 @@ export function Reader({ bookHash, onExit }: Props) {
       corrected: true,
       updatedAt: Date.now(),
     }
-    await putDiagram(updated)
+    try {
+      await putDiagram(updated)
+    } catch (e) {
+      setNotice(e instanceof StorageFullError ? e.message : `Could not save the correction: ${(e as Error).message}`)
+      return
+    }
     setDiagrams((ds) => ds.map((x) => (x.id === d.id ? updated : x)))
     setActive({ diagram: updated, startInEdit: false })
   }
