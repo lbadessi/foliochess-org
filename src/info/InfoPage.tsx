@@ -84,6 +84,14 @@ function Credits() {
         Piece sets and diagram fonts used only to generate that training data are credited in the project's training
         scripts; none of them are shipped with the site.
       </p>
+      <h2>Sample book</h2>
+      <p>
+        The sample book is <em>My Chess Career</em> by José Raúl Capablanca (1920), in the annotated Chessage Classics
+        edition in algebraic notation (2026). The original text is in the public domain. The edition's new material is
+        © 2026 <a href="https://chessage.com" target="_blank" rel="noreferrer">Chessage</a>, licensed
+        under <a href="https://creativecommons.org/licenses/by-nc-nd/4.0/" target="_blank" rel="noreferrer">CC BY-NC-ND 4.0</a>,
+        and is shared here unchanged and free of charge.
+      </p>
     </article>
   )
 }

@@ -30,11 +30,11 @@ function KnightIcon() {
 
 const mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`
 
-/** Demo book served with the site (public domain), opened by "Try a sample book". */
+/** Demo book served unchanged with the site (Chessage edition, CC BY-NC-ND 4.0; credited on the Credits page). */
 const SAMPLE = {
   url: `${import.meta.env.BASE_URL}samples/my-chess-career.pdf`,
-  file: 'My Chess Career - Capablanca (1920).pdf',
-  label: 'My Chess Career, Capablanca (1920)',
+  file: 'My Chess Career - Capablanca (Chessage edition).pdf',
+  label: 'My Chess Career by Capablanca',
 }
 
 const STEPS = [
