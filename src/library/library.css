@@ -91,3 +91,20 @@
 }
 .home-foot a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .home-foot a:hover { color: var(--h-gold); }
+
+/* Sample book link and "How it works" */
+.sample-link {
+  display: block; margin: 18px auto 0; background: none; border: none; color: var(--h-muted);
+  font: inherit; font-size: .86rem; cursor: pointer; padding: 4px 8px;
+}
+.sample-link span { color: var(--h-gold); text-decoration: underline; text-underline-offset: 3px; }
+.sample-link:hover span { color: #f4e2c1; }
+.sample-link:disabled { opacity: .5; cursor: default; }
+.how { padding: 8px 0 36px; }
+.how h2 { font-size: 1rem; margin: 0 0 14px; color: var(--h-ink); letter-spacing: -.01em; }
+.steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.steps li { background: var(--h-card); border: 1px solid var(--h-line); border-radius: 12px; padding: 16px; backdrop-filter: blur(4px); }
+.steps strong { display: block; margin: 10px 0 4px; color: var(--h-ink); font-size: .95rem; }
+.steps p { margin: 0; color: #cfc6b8; font-size: .86rem; line-height: 1.45; }
+.step-n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--h-gold); color: #2a2118; font-size: 12px; font-weight: 700; }
+@media (max-width: 720px) { .steps { grid-template-columns: 1fr; } }

@@ -30,6 +30,19 @@ function KnightIcon() {
 
 const mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`
 
+/** Demo book served with the site (public domain), opened by "Try a sample book". */
+const SAMPLE = {
+  url: `${import.meta.env.BASE_URL}samples/my-chess-career.pdf`,
+  file: 'My Chess Career - Capablanca (1920).pdf',
+  label: 'My Chess Career, Capablanca (1920)',
+}
+
+const STEPS = [
+  { n: '1', title: 'Open a chess book', text: 'Pick a PDF. It is read inside your browser and never uploaded.' },
+  { n: '2', title: 'Diagrams are found for you', text: 'Every diagram is found and read once, in the background, while you start reading.' },
+  { n: '3', title: 'Double-tap to play it', text: 'The position opens on a board with Stockfish. If a piece was misread, fix it in the editor.' },
+]
+
 export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
   const [books, setBooks] = useState<BookSummary[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -54,6 +67,18 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
     }
     setBusy(null)
     onOpen(hash)
+  }
+
+  async function trySample() {
+    setBusy('Loading the sample book…')
+    try {
+      const res = await fetch(SAMPLE.url)
+      if (!res.ok) throw new Error(String(res.status))
+      const blob = await res.blob()
+      await add(new File([blob], SAMPLE.file, { type: 'application/pdf' }))
+    } catch {
+      alertBox(setBusy, 'The sample book could not be loaded. Please try again.')
+    }
   }
 
   async function remove(b: BookSummary) {
@@ -104,7 +129,7 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
             <span>Read the book.</span>
             <span className="gold">Play the position.</span>
           </h1>
-          <p className="lede">Open a chess book, select a diagram, and analyze it with Stockfish.</p>
+          <p className="lede">Open a chess book, double-tap any diagram, and analyze it with Stockfish.</p>
           <div className="dropzone">
             <button className="cta" onClick={() => input.current?.click()}>
               <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden>
@@ -125,7 +150,11 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
             />
             <p className="hint-line">{busy ?? 'or drop a file anywhere on this page'}</p>
           </div>
+          <button className="sample-link" onClick={trySample} disabled={!!busy}>
+            No book at hand? <span>Try a sample: {SAMPLE.label} →</span>
+          </button>
         </section>
+
 
         {books && books.length > 0 && (
           <section className="shelf">
@@ -168,6 +197,20 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
             </ul>
           </section>
         )}
+
+
+        <section className="how" aria-labelledby="how-title">
+          <h2 id="how-title">How it works</h2>
+          <ol className="steps">
+            {STEPS.map((st) => (
+              <li key={st.n}>
+                <span className="step-n mono">{st.n}</span>
+                <strong>{st.title}</strong>
+                <p>{st.text}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
 
         <footer className="home-foot mono">
           <span>
