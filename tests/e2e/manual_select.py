@@ -21,6 +21,8 @@ with sync_playwright() as p:
     page.on("console", lambda m: logs.append(f"{m.type}: {m.text}"))
     page.on("pageerror", lambda e: logs.append(f"pageerror: {e}"))
     page.goto(url)
+    # Start with the analysis window closed so page geometry is stable while boxes are drawn.
+    page.evaluate("localStorage.setItem('reader.panel', 'off')")
     page.set_input_files("input[type=file]", pdf)
     page.wait_for_selector(".page canvas", timeout=20000)
     # Let the automatic first pass finish; boxes drawn below replace its finds.
@@ -65,7 +67,7 @@ with sync_playwright() as p:
     first.dblclick()
     page.wait_for_selector(".line .score", timeout=30000)
     page.wait_for_timeout(2500)
-    print("engine:", page.locator(".lines .muted.small").first.inner_text(), "|", page.locator(".line").first.inner_text())
+    print("engine:", page.locator(".engine-name").first.inner_text().replace(chr(10), " "), "|", page.locator(".line").first.inner_text())
     page.screenshot(path="/tmp/e2e-engine.png")
 
     # Reload: diagrams must come back from IndexedDB without re-processing.

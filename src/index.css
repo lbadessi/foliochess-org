@@ -54,7 +54,7 @@ button.big { font-size: 1.1rem; padding: 12px 22px; }
 
 /* Reader */
 .reader { display: grid; grid-template-rows: auto auto auto auto 1fr; grid-template-columns: 1fr; height: 100%; }
-.reader.with-panel { grid-template-columns: 1fr minmax(340px, 420px); }
+.reader.with-panel { grid-template-columns: 1fr clamp(360px, 34vw, 520px); }
 .topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--paper); border-bottom: 1px solid var(--line); }
 .topbar .title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar-tools { display: flex; align-items: center; gap: 6px; }
@@ -88,4 +88,8 @@ button.big { font-size: 1.1rem; padding: 12px 22px; }
     border-radius: 14px 14px 0 0; box-shadow: 0 -6px 24px rgba(0,0,0,.25); z-index: 10;
   }
   .topbar-tools .small { display: none; }
+  .wide-only { display: none !important; }
+  .topbar-tools { overflow-x: auto; flex-wrap: nowrap; }
+  .topbar-tools button { white-space: nowrap; }
+  .topbar .title { display: none; }
 }

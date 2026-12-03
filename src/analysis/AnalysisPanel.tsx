@@ -1,17 +1,13 @@
-// Analysis board: react-chessboard + chess.js + Stockfish.
+// Analysis board, laid out like the familiar online analysis boards:
+// side-to-move switch and flip above the board, move arrows and a menu below,
+// an engine switch, best lines, and the move list.
 // Built to be shared with the gambit site later: it only needs a FEN in
 // and reports edits out, with no knowledge of books or PDFs.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { Chessboard, type PieceDropHandlerArgs } from 'react-chessboard'
 import { Engine, formatScore, type EngineLine } from './engine'
-import {
-  checkPosition,
-  flipPlacement,
-  getSquare,
-  setSquare,
-  toFen,
-} from '../chess/position'
+import { checkPosition, flipPlacement, getSquare, setSquare, toFen } from '../chess/position'
 import type { Orientation, Side } from '../chess/types'
 import { EvalBar } from './EvalBar'
 import './analysis.css'
@@ -36,6 +32,7 @@ const GLYPH: Record<string, string> = {
   K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙',
   k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟',
 }
+const ENGINE_KEY = 'analysis.engine'
 
 /** react-chessboard piece codes ("wP", "bk") to FEN letters. */
 function fromPieceType(t: string): string {
@@ -47,6 +44,15 @@ function squareName(index: number): string {
   return String.fromCharCode(97 + (index % 8)) + (Math.floor(index / 8) + 1)
 }
 
+function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button role="switch" aria-checked={on} className={`switch${on ? ' on' : ''}`} onClick={() => onChange(!on)}>
+      <span className="switch-track"><span className="switch-knob" /></span>
+      <span>{label}</span>
+    </button>
+  )
+}
+
 export function AnalysisPanel(props: AnalysisPanelProps) {
   const [placement, setPlacement] = useState(props.placement)
   const [side, setSide] = useState<Side>(props.sideToMove)
@@ -55,28 +61,32 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
     props.startInEdit || !checkPosition(props.placement, props.sideToMove).ok ? 'edit' : 'analyze',
   )
   const [brush, setBrush] = useState<string | null>('P')
-  const [moves, setMoves] = useState<string[]>([]) // SAN history from the diagram position
+  const [line, setLine] = useState<string[]>([]) // SAN moves played from the diagram position
+  const [ply, setPly] = useState(0) // how many of them are on the board
+  const [engineOn, setEngineOn] = useState(() => localStorage.getItem(ENGINE_KEY) !== 'off')
+  const [menu, setMenu] = useState(false)
+  const [copied, setCopied] = useState(false)
   const [lines, setLines] = useState<EngineLine[]>([])
   const [depth, setDepth] = useState(0)
   const engineRef = useRef<Engine | null>(null)
 
-  const dirty =
-    placement !== props.placement || side !== props.sideToMove || orientation !== props.orientation
+  const dirty = placement !== props.placement || side !== props.sideToMove || orientation !== props.orientation
   const check = useMemo(() => checkPosition(placement, side), [placement, side])
   const startFen = toFen(placement, side)
 
-  // Current game position after the moves played on the analysis board.
+  // Position after the first `ply` moves of the line.
   const game = useMemo(() => {
     if (!check.ok) return null
     try {
       const g = new Chess(startFen)
-      for (const m of moves) g.move(m)
+      for (const m of line.slice(0, ply)) g.move(m)
       return g
     } catch {
       return null
     }
-  }, [startFen, moves, check.ok])
+  }, [startFen, line, ply, check.ok])
   const fen = game?.fen() ?? startFen
+  const lastMove = game?.history({ verbose: true }).at(-1)
 
   useEffect(() => {
     engineRef.current = new Engine(3)
@@ -84,11 +94,15 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   }, [])
 
   useEffect(() => {
+    localStorage.setItem(ENGINE_KEY, engineOn ? 'on' : 'off')
+  }, [engineOn])
+
+  useEffect(() => {
     const engine = engineRef.current
     if (!engine) return
     setLines([])
     setDepth(0)
-    if (mode !== 'analyze' || !game || game.isGameOver()) {
+    if (!engineOn || mode !== 'analyze' || !game || game.isGameOver()) {
       engine.stop()
       return
     }
@@ -96,7 +110,32 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
       setLines(l)
       setDepth(d)
     })
-  }, [fen, mode, game])
+  }, [fen, mode, game, engineOn])
+
+  // Arrow keys step through the moves, as on online analysis boards.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (mode !== 'analyze' || (e.target as HTMLElement)?.tagName === 'INPUT') return
+      if (e.key === 'ArrowLeft') setPly((p) => Math.max(0, p - 1))
+      else if (e.key === 'ArrowRight') setPly((p) => Math.min(line.length, p + 1))
+      else if (e.key === 'ArrowUp' || e.key === 'Home') setPly(0)
+      else if (e.key === 'ArrowDown' || e.key === 'End') setPly(line.length)
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [mode, line.length])
+
+  /** Play a move at the current point; a different move cuts the rest of the line. */
+  function play(san: string) {
+    if (line[ply] === san) {
+      setPly(ply + 1)
+      return
+    }
+    setLine([...line.slice(0, ply), san])
+    setPly(ply + 1)
+  }
 
   function onDrop({ sourceSquare, targetSquare, piece }: PieceDropHandlerArgs): boolean {
     if (mode === 'edit') {
@@ -104,7 +143,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
       let next = setSquare(placement, sourceSquare, null)
       if (targetSquare) next = setSquare(next, targetSquare, p ?? fromPieceType(piece.pieceType))
       setPlacement(next)
-      setMoves([])
+      resetLine()
       return true
     }
     if (!game || !targetSquare) return false
@@ -112,8 +151,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
     try {
       const isPawn = piece.pieceType[1] === 'P'
       const promo = isPawn && (targetSquare[1] === '8' || targetSquare[1] === '1')
-      const mv = g.move({ from: sourceSquare as Square, to: targetSquare as Square, promotion: promo ? 'q' : undefined })
-      setMoves([...moves, mv.san])
+      play(g.move({ from: sourceSquare as Square, to: targetSquare as Square, promotion: promo ? 'q' : undefined }).san)
       return true
     } catch {
       return false
@@ -126,7 +164,21 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
     setPlacement(setSquare(placement, square, current === brush ? null : brush))
   }
 
+  function resetLine() {
+    setLine([])
+    setPly(0)
+  }
+
+  function setSideToMove(s: Side) {
+    setSide(s)
+    resetLine()
+  }
+
   const squareStyles: Record<string, React.CSSProperties> = {}
+  if (mode === 'analyze' && lastMove) {
+    squareStyles[lastMove.from] = { background: 'rgba(155,199,0,.41)' }
+    squareStyles[lastMove.to] = { background: 'rgba(155,199,0,.41)' }
+  }
   if (mode === 'edit' && props.confidences && placement === props.placement) {
     props.confidences.forEach((c, i) => {
       if (c < 0.7) squareStyles[squareName(i)] = { boxShadow: 'inset 0 0 0 3px #e8a317' }
@@ -134,31 +186,77 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   }
 
   const best = lines[0]
+  const arrows =
+    mode === 'analyze' && best?.pv[0]
+      ? [{ startSquare: best.pv[0].slice(0, 2), endSquare: best.pv[0].slice(2, 4), color: 'rgba(0,48,136,.7)' }]
+      : []
+
+  /** Engine line in SAN from the current position. */
   const pvSan = (pv: string[]) => {
     const g = new Chess(fen)
     const out: string[] = []
-    for (const uci of pv.slice(0, 10)) {
+    for (const uci of pv.slice(0, 12)) {
       try {
         out.push(g.move({ from: uci.slice(0, 2) as Square, to: uci.slice(2, 4) as Square, promotion: uci[4] as 'q' | undefined }).san)
       } catch {
         break
       }
     }
-    return out.join(' ')
+    return out
   }
+  const numbered = (start: Chess, sans: string[]) => {
+    const [, turn, , , , full] = start.fen().split(' ')
+    let n = Number(full)
+    let white = turn === 'w'
+    return sans.map((san, i) => {
+      const label = white ? `${n}.` : i === 0 ? `${n}…` : ''
+      if (!white) n++
+      white = !white
+      return { label, san }
+    })
+  }
+
+  const lichessUrl = `https://lichess.org/analysis/standard/${fen.replaceAll(' ', '_')}`
+
+  async function copyFen() {
+    try {
+      await navigator.clipboard.writeText(fen)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch {
+      /* clipboard blocked: the FEN box below is selectable */
+    }
+    setMenu(false)
+  }
+
+  const moveList = game || line.length ? numbered(new Chess(startFen), line) : []
 
   return (
     <div className="analysis">
       <header className="analysis-head">
-        <div>
+        <div className="analysis-title">
           <strong>{mode === 'edit' ? 'Edit position' : 'Analysis'}</strong>
-          {props.subtitle && <span className="muted"> · {props.subtitle}</span>}
+          {props.subtitle && <span className="muted small">{props.subtitle}</span>}
         </div>
-        <button className="icon" aria-label="Close" onClick={props.onClose}>✕</button>
+        <button className="icon" aria-label="Close the analysis window" onClick={props.onClose}>✕</button>
       </header>
 
+      <div className="analysis-controls">
+        <Switch on={side === 'w'} onChange={(w) => setSideToMove(w ? 'w' : 'b')} label={side === 'w' ? 'White to play' : 'Black to play'} />
+        <button className="chip" onClick={() => setOrientation(orientation === 'white' ? 'black' : 'white')}>Flip orientation</button>
+        <button
+          className={`chip icon-chip${mode === 'edit' ? ' on' : ''}`}
+          onClick={() => setMode(mode === 'edit' ? 'analyze' : 'edit')}
+          disabled={mode === 'edit' && !check.ok}
+          title={mode === 'edit' ? 'Done editing' : 'Edit the position'}
+          aria-label={mode === 'edit' ? 'Done editing' : 'Edit the position'}
+        >
+          {mode === 'edit' ? '✓' : '✎'}
+        </button>
+      </div>
+
       <div className="analysis-board-row">
-        {mode === 'analyze' && <EvalBar line={best} orientation={orientation} />}
+        {mode === 'analyze' && engineOn && <EvalBar line={best} orientation={orientation} />}
         <div className="analysis-board">
           <Chessboard
             options={{
@@ -169,24 +267,41 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
               onSquareClick,
               allowDragOffBoard: mode === 'edit',
               squareStyles,
+              arrows,
               animationDurationInMs: 150,
+              darkSquareStyle: { backgroundColor: '#b58863' },
+              lightSquareStyle: { backgroundColor: '#f0d9b5' },
+              darkSquareNotationStyle: { color: '#f0d9b5' },
+              lightSquareNotationStyle: { color: '#b58863' },
             }}
           />
         </div>
       </div>
 
-      <div className="toolbar">
-        <button onClick={() => setOrientation(orientation === 'white' ? 'black' : 'white')} title="Show the board from the other side">
-          ⇅ Flip board
-        </button>
-        <div className="segmented" role="group" aria-label="Side to move">
-          <button className={side === 'w' ? 'on' : ''} onClick={() => { setSide('w'); setMoves([]) }}>White to move</button>
-          <button className={side === 'b' ? 'on' : ''} onClick={() => { setSide('b'); setMoves([]) }}>Black to move</button>
+      {mode === 'analyze' && (
+        <div className="navbar">
+          <button className="icon" onClick={() => setPly(0)} disabled={ply === 0} aria-label="First move">|◀</button>
+          <button className="icon" onClick={() => setPly(ply - 1)} disabled={ply === 0} aria-label="Previous move">◀</button>
+          <button className="icon" onClick={() => setPly(ply + 1)} disabled={ply >= line.length} aria-label="Next move">▶</button>
+          <button className="icon" onClick={() => setPly(line.length)} disabled={ply >= line.length} aria-label="Last move">▶|</button>
+          <button className={`icon${menu ? ' on' : ''}`} onClick={() => setMenu(!menu)} aria-label="Menu" aria-expanded={menu}>☰</button>
         </div>
-        <button onClick={() => setMode(mode === 'edit' ? 'analyze' : 'edit')} disabled={mode === 'edit' && !check.ok}>
-          {mode === 'edit' ? '✓ Done editing' : '✎ Edit position'}
-        </button>
-      </div>
+      )}
+
+      {menu && mode === 'analyze' && (
+        <div className="menu" role="menu">
+          <a role="menuitem" href={lichessUrl} target="_blank" rel="noreferrer" onClick={() => setMenu(false)}>Open in Lichess ↗</a>
+          <button role="menuitem" onClick={copyFen}>Copy FEN</button>
+          <button role="menuitem" onClick={() => { setMode('edit'); setMenu(false) }}>Edit position</button>
+          {props.onSave && (
+            <button role="menuitem" disabled={!dirty || !check.ok} onClick={() => props.onSave?.({ placement, sideToMove: side, orientation })}>
+              Save side to move and orientation
+            </button>
+          )}
+          {props.onDelete && <button role="menuitem" className="danger" onClick={props.onDelete}>Remove diagram</button>}
+        </div>
+      )}
+      {copied && <div className="muted small">FEN copied.</div>}
 
       {!check.ok && (
         <div className="warn">
@@ -218,42 +333,77 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
               Undo changes
             </button>
           </div>
-        </div>
-      ) : (
-        <div className="lines">
-          <div className="muted small">Stockfish 19 lite · depth {depth}</div>
-          {lines.map((l) => (
-            <div key={l.multipv} className="line">
-              <span className="score">{formatScore(l)}</span>
-              <span className="pv">{pvSan(l.pv)}</span>
-            </div>
-          ))}
-          {game?.isGameOver() && <div className="muted">{game.isCheckmate() ? 'Checkmate.' : 'Game over (draw).'}</div>}
-          {moves.length > 0 && (
-            <div className="moves">
-              <span>{moves.join(' ')}</span>
-              <button onClick={() => setMoves(moves.slice(0, -1))}>◀ Back</button>
-              <button onClick={() => setMoves([])}>⟲ Diagram position</button>
-            </div>
-          )}
-          <div className="fen" title="FEN">
-            <input readOnly value={fen} onFocus={(e) => e.currentTarget.select()} aria-label="FEN" />
-            <a href={`https://lichess.org/analysis/standard/${fen.replaceAll(' ', '_')}`} target="_blank" rel="noreferrer">
-              Lichess ↗
-            </a>
+          <div className="analysis-foot">
+            {props.onDelete && <button className="danger" onClick={props.onDelete}>Remove diagram</button>}
+            {props.onSave && (
+              <button className="primary" disabled={!dirty || !check.ok} onClick={() => props.onSave?.({ placement, sideToMove: side, orientation })}>
+                Save correction
+              </button>
+            )}
           </div>
         </div>
-      )}
+      ) : (
+        <>
+          <div className="engine">
+            <div className="engine-head">
+              <div className="engine-score">{engineOn && best ? formatScore(best) : ''}</div>
+              <div className="engine-name">
+                <span>Stockfish 19 lite</span>
+                <span className="muted small">{engineOn ? (depth ? `depth ${depth} · in local browser` : 'in local browser') : 'off'}</span>
+              </div>
+              <button
+                role="switch"
+                aria-checked={engineOn}
+                aria-label="Engine"
+                className={`switch${engineOn ? ' on' : ''}`}
+                onClick={() => setEngineOn(!engineOn)}
+              >
+                <span className="switch-track"><span className="switch-knob" /></span>
+              </button>
+            </div>
+            {engineOn &&
+              lines.map((l) => {
+                const sans = pvSan(l.pv)
+                return (
+                  <div key={l.multipv} className="line">
+                    <span className="score">{formatScore(l)}</span>
+                    <span className="pv">
+                      {numbered(new Chess(fen), sans).map((m, i) => (
+                        <span key={i}>
+                          {m.label && <span className="muted">{m.label}</span>}
+                          {i === 0 ? (
+                            <button className="pv-move" onClick={() => play(m.san)} title="Play this move">{m.san}</button>
+                          ) : (
+                            <span>{m.san}</span>
+                          )}{' '}
+                        </span>
+                      ))}
+                    </span>
+                  </div>
+                )
+              })}
+            {game?.isGameOver() && <div className="muted">{game.isCheckmate() ? 'Checkmate.' : 'Game over (draw).'}</div>}
+          </div>
 
-      <footer className="analysis-foot">
-        {props.onDelete && <button className="danger" onClick={props.onDelete}>Remove diagram</button>}
-        {props.onSave && (
-          <button className="primary" disabled={!dirty || !check.ok} onClick={() => props.onSave?.({ placement, sideToMove: side, orientation })}>
-            Save correction
-          </button>
-        )}
-      </footer>
+          <div className="movelist" aria-label="Moves">
+            {moveList.length === 0 ? (
+              <span className="muted small">Move pieces on the board to explore. Use ◀ ▶ or the arrow keys to step through.</span>
+            ) : (
+              moveList.map((m, i) => (
+                <span key={i}>
+                  {m.label && <span className="move-num">{m.label}</span>}
+                  <button className={`move${i + 1 === ply ? ' current' : ''}`} onClick={() => setPly(i + 1)}>{m.san}</button>
+                </span>
+              ))
+            )}
+          </div>
+
+          <div className="fen" title="FEN">
+            <input readOnly value={fen} onFocus={(e) => e.currentTarget.select()} aria-label="FEN" />
+            <a className="chip" href={lichessUrl} target="_blank" rel="noreferrer">Lichess ↗</a>
+          </div>
+        </>
+      )}
     </div>
   )
 }
-

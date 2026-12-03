@@ -24,6 +24,10 @@ export function Reader({ bookHash, onExit }: Props) {
   // Mirror of `diagrams` for long-running loops, which would otherwise see stale state.
   const diagramsRef = useRef<Diagram[]>([])
   const [active, setActive] = useState<{ diagram: Diagram; startInEdit: boolean } | null>(null)
+  // The analysis window stays docked beside the book on wide screens (like a
+  // study board); on phones it opens as a sheet when a diagram is double-tapped.
+  const [panelOpen, setPanelOpen] = useState(() => localStorage.getItem('reader.panel') !== 'off')
+  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 821px)').matches)
   const [selecting, setSelecting] = useState(false)
   const [busy, setBusy] = useState<{ page: number; rect: NormRect } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -171,6 +175,7 @@ export function Reader({ bookHash, onExit }: Props) {
       if (!read) setNotice('No board found in that box. Set up the position by hand, or draw a tighter box.')
       else if (doubtful) setNotice('Some squares were hard to read. Please check the position.')
       setActive({ diagram, startInEdit: doubtful })
+      setPanelOpen(true)
     } catch (e) {
       setNotice(`Recognition failed: ${(e as Error).message}`)
     } finally {
@@ -293,6 +298,21 @@ export function Reader({ bookHash, onExit }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, bookHash])
 
+  useEffect(() => {
+    localStorage.setItem('reader.panel', panelOpen ? 'on' : 'off')
+  }, [panelOpen])
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 821px)')
+    const on = () => setWide(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+
+  function closePanel() {
+    if (wide) setPanelOpen(false)
+    else setActive(null)
+  }
+
   async function saveCorrection(d: Diagram, next: Pick<Diagram, 'placement' | 'sideToMove' | 'orientation'>) {
     const updated: Diagram = {
       ...d,
@@ -322,10 +342,11 @@ export function Reader({ bookHash, onExit }: Props) {
   }
 
   const d = active?.diagram
+  const showPanel = wide ? panelOpen : !!active
   const sideNote = d ? { caption: 'side to move from caption', default: 'side to move not printed', user: 'side to move set by you' }[d.sideSource] : ''
 
   return (
-    <div className={`reader${active ? ' with-panel' : ''}`}>
+    <div className={`reader${showPanel ? ' with-panel' : ''}`}>
       <header className="topbar">
         <button onClick={onExit} aria-label="Back to library">← Library</button>
         <div className="title" title={title}>{title}</div>
@@ -338,6 +359,15 @@ export function Reader({ bookHash, onExit }: Props) {
           </button>
           <button className={selecting ? 'primary' : ''} onClick={() => setSelecting(!selecting)} disabled={!doc}>
             {selecting ? 'Cancel' : '⬚ Select diagram'}
+          </button>
+          <button
+            role="switch"
+            aria-checked={panelOpen}
+            className={`switch wide-only${panelOpen ? ' on' : ''}`}
+            onClick={() => setPanelOpen(!panelOpen)}
+          >
+            <span className="switch-track"><span className="switch-knob" /></span>
+            <span>Analysis window</span>
           </button>
         </div>
       </header>
@@ -372,26 +402,40 @@ export function Reader({ bookHash, onExit }: Props) {
               selecting={selecting}
               busyRect={busy?.page === n ? busy.rect : null}
               onSelect={onSelect}
-              onOpen={(x) => setActive({ diagram: x, startInEdit: false })}
+              onOpen={(x) => {
+                setActive({ diagram: x, startInEdit: false })
+                setPanelOpen(true)
+              }}
               onVisible={onVisible}
             />
           ))}
       </div>
 
-      {d && (
+      {showPanel && (
         <aside className="panel">
-          <AnalysisPanel
-            key={`${d.id}:${d.updatedAt}`}
-            placement={d.placement}
-            sideToMove={d.sideToMove}
-            orientation={d.orientation}
-            confidences={d.corrected ? undefined : d.confidences}
-            subtitle={`Page ${d.page} · ${sideNote}`}
-            startInEdit={active.startInEdit}
-            onSave={(next) => saveCorrection(d, next)}
-            onDelete={() => removeDiagram(d)}
-            onClose={() => setActive(null)}
-          />
+          {d ? (
+            <AnalysisPanel
+              key={`${d.id}:${d.updatedAt}`}
+              placement={d.placement}
+              sideToMove={d.sideToMove}
+              orientation={d.orientation}
+              confidences={d.corrected ? undefined : d.confidences}
+              subtitle={`Page ${d.page} · ${sideNote}`}
+              startInEdit={active.startInEdit}
+              onSave={(next) => saveCorrection(d, next)}
+              onDelete={() => removeDiagram(d)}
+              onClose={closePanel}
+            />
+          ) : (
+            <AnalysisPanel
+              key="start"
+              placement="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
+              sideToMove="w"
+              orientation="white"
+              subtitle="Double-tap a diagram in the book to load it here"
+              onClose={closePanel}
+            />
+          )}
         </aside>
       )}
     </div>
