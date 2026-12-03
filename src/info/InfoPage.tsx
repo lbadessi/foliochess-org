@@ -104,7 +104,7 @@ function Privacy() {
       <ul className="facts">
         <li><strong>No uploads.</strong> PDFs are opened, read and stored inside your browser. Diagram finding, piece recognition and Stockfish all run on your device.</li>
         <li><strong>No account.</strong> There is nothing to sign up for. Your library, diagrams, corrections and reading position are kept in this browser's storage (IndexedDB) on this device only.</li>
-        <li><strong>No tracking.</strong> The site sets no cookies and has no ads or third-party trackers.</li>
+        <li><strong>No tracking.</strong> The site sets no cookies and has no ads. Anonymous visit counts come from Cloudflare Web Analytics, with no cookies and no personal tracking. It never sees your books.</li>
         <li><strong>Leaving the site.</strong> "Open in Lichess" sends only the position (FEN) to lichess.org, and only when you click it.</li>
         <li><strong>Contact.</strong> The Contact page links to an email address. Nothing is sent unless you send an email yourself; a misread report adds only the book's file name, the page and the position.</li>
         <li><strong>Deleting.</strong> Removing a book deletes it and its diagrams from this device. Clearing your browser's site data removes everything.</li>
