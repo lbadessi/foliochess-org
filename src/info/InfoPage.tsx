@@ -1,0 +1,102 @@
+// Credits & licenses, and privacy: static pages in the home page's style.
+import '../library/library.css'
+import './info.css'
+
+export type InfoPageName = 'credits' | 'privacy'
+
+const base = import.meta.env.BASE_URL
+
+const CREDITS: { name: string; what: string; license: string; url: string; note?: string }[] = [
+  {
+    name: 'Stockfish 19 (lite, single-threaded WebAssembly build)',
+    what: 'Chess engine for the analysis board. Runs unmodified, as a separate program in a background worker.',
+    license: 'GPL-3.0',
+    url: 'https://github.com/nmrugg/stockfish.js',
+    note: 'Source: the stockfish package, version 19.0.1, on npm and at the link above; engine source at github.com/official-stockfish/Stockfish.',
+  },
+  { name: 'pdf.js', what: 'Displays PDF books.', license: 'Apache-2.0', url: 'https://github.com/mozilla/pdf.js' },
+  { name: 'ONNX Runtime Web', what: 'Runs the diagram detector and the square classifier.', license: 'MIT', url: 'https://github.com/microsoft/onnxruntime' },
+  { name: 'fenshot', what: 'Board finding and the tile format our square classifier uses; its training script was the starting point for ours.', license: 'MIT', url: 'https://github.com/scoriiu/fenshot' },
+  { name: 'chess.js', what: 'Move rules and position checks.', license: 'BSD-2-Clause', url: 'https://github.com/jhlywa/chess.js' },
+  { name: 'react-chessboard', what: 'The analysis board.', license: 'MIT', url: 'https://github.com/Clariity/react-chessboard' },
+  { name: 'React', what: 'User interface.', license: 'MIT', url: 'https://github.com/facebook/react' },
+  { name: 'idb', what: 'Stores your books and diagrams in this browser.', license: 'ISC', url: 'https://github.com/jakearchibald/idb' },
+]
+
+export function InfoPage({ name }: { name: InfoPageName }) {
+  return (
+    <div className="home info">
+      <div className="home-inner">
+        <header className="home-nav">
+          <a className="brand" href="#/">
+            <span className="brand-mark"><span className="brand-glyph" aria-hidden>♞</span></span>
+            <span>Chess eBook Reader</span>
+          </a>
+          <a className="pill mono" href="#/">← Back to your books</a>
+        </header>
+        {name === 'credits' ? <Credits /> : <Privacy />}
+        <footer className="home-foot mono">
+          <span>
+            <a href="#/credits">Credits &amp; licenses</a> · <a href="#/privacy">Privacy</a>
+          </span>
+          <span>Project by Salmane Lbadessi</span>
+        </footer>
+      </div>
+    </div>
+  )
+}
+
+function Credits() {
+  return (
+    <article className="info-body">
+      <h1>Credits &amp; licenses</h1>
+      <p>
+        Chess eBook Reader is built on these open-source projects. Thank you to their authors.
+      </p>
+      <ul className="credits">
+        {CREDITS.map((c) => (
+          <li key={c.name}>
+            <div className="credit-head">
+              <a href={c.url} target="_blank" rel="noreferrer">{c.name}</a>
+              <span className="mono license">{c.license}</span>
+            </div>
+            <p>{c.what}</p>
+            {c.note && <p className="small-note">{c.note}</p>}
+          </li>
+        ))}
+      </ul>
+      <h2>Stockfish and the GPL</h2>
+      <p>
+        Stockfish is free software under the GNU General Public License, version 3. This site serves it unmodified;
+        you can read its <a href={`${base}vendor/engine/COPYING.txt`} target="_blank" rel="noreferrer">license text</a> and
+        get its complete source from the links above. You may use, study, share and change Stockfish under that license.
+      </p>
+      <h2>Models</h2>
+      <p>
+        The diagram detector and the square classifier were trained for this project on computer-generated book pages.
+        Piece sets and diagram fonts used only to generate that training data are credited in the project's training
+        scripts; none of them are shipped with the site.
+      </p>
+    </article>
+  )
+}
+
+function Privacy() {
+  return (
+    <article className="info-body">
+      <h1>Privacy</h1>
+      <p className="lead">Your books never leave your device.</p>
+      <ul className="facts">
+        <li><strong>No uploads.</strong> PDFs are opened, read and stored inside your browser. Diagram finding, piece recognition and Stockfish all run on your device.</li>
+        <li><strong>No account.</strong> There is nothing to sign up for. Your library, diagrams, corrections and reading position are kept in this browser's storage (IndexedDB) on this device only.</li>
+        <li><strong>No tracking.</strong> The site sets no cookies and has no ads or third-party trackers.</li>
+        <li><strong>Leaving the site.</strong> "Open in Lichess" sends only the position (FEN) to lichess.org, and only when you click it.</li>
+        <li><strong>Deleting.</strong> Removing a book deletes it and its diagrams from this device. Clearing your browser's site data removes everything.</li>
+      </ul>
+      <p className="small-note">
+        The site is served by Cloudflare, which, like any web host, handles the requests your browser makes to load the
+        site. If optional features such as sign-in and sync are added later, this page will say what they store before you use them.
+      </p>
+    </article>
+  )
+}

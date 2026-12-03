@@ -12,6 +12,8 @@ const files = [
   // Stockfish 19 lite, single-threaded (GPL-3.0): works on any static host.
   ["stockfish/bin/stockfish-19-lite-single.js", "engine/stockfish.js"],
   ["stockfish/bin/stockfish-19-lite-single.wasm", "engine/stockfish.wasm"],
+  // Its GPL-3.0 license text, shipped next to the engine (linked from the Credits page).
+  ["stockfish/Copying.txt", "engine/COPYING.txt"],
   // Baseline tile classifier from fenshot (MIT).
   ["@scoriiu/fenshot/model/chess-tiles-v2.onnx", "models/chess-tiles-v2.onnx"],
   // ONNX Runtime Web wasm pair.

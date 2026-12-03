@@ -89,3 +89,5 @@
 .pill { display: none; }
   .home-corner { display: none; }
 }
+.home-foot a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.home-foot a:hover { color: var(--h-gold); }

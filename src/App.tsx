@@ -1,24 +1,36 @@
 import { useEffect, useState } from 'react'
 import { Library } from './library/Library'
 import { Reader } from './pdf/Reader'
+import { InfoPage, type InfoPageName } from './info/InfoPage'
 
 // Minimal hash routing so the back button and reloads work on any static host:
 //   #/            library
 //   #/book/<hash> reader
+//   #/credits, #/privacy  info pages
 function readRoute(): string | null {
   const m = location.hash.match(/^#\/book\/([0-9a-f]{64})/)
   return m ? m[1] : null
 }
+function readPage(): InfoPageName | null {
+  const m = location.hash.match(/^#\/(credits|privacy)$/)
+  return m ? (m[1] as InfoPageName) : null
+}
 
 export default function App() {
   const [book, setBook] = useState<string | null>(readRoute)
+  const [page, setPage] = useState<InfoPageName | null>(readPage)
 
   useEffect(() => {
-    const on = () => setBook(readRoute())
+    const on = () => {
+      setBook(readRoute())
+      setPage(readPage())
+      window.scrollTo(0, 0)
+    }
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
 
+  if (page) return <InfoPage name={page} />
   if (book) return <Reader bookHash={book} onExit={() => (location.hash = '#/')} />
   return <Library onOpen={(h) => (location.hash = `#/book/${h}`)} />
 }
