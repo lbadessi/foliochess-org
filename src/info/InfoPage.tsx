@@ -1,6 +1,7 @@
 // Credits & licenses, and privacy: static pages in the home page's style.
 import '../library/library.css'
 import './info.css'
+import { Logo } from '../brand/Logo'
 import { Contact } from './Contact'
 
 export type InfoPageName = 'credits' | 'privacy' | 'contact'
@@ -36,7 +37,7 @@ export function InfoPage({ name }: { name: InfoPageName }) {
       <div className="home-inner">
         <header className="home-nav">
           <a className="brand" href="#/">
-            <span className="brand-mark"><span className="brand-glyph" aria-hidden>♞</span></span>
+            <Logo />
             <span>FolioChess</span>
           </a>
           <a className="pill mono" href="#/">← Back to your books</a>

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { deleteBook, getBook, hashFile, listBooks, putBook, type BookSummary } from '../storage/db'
 import './library.css'
+import { Logo } from '../brand/Logo'
 
 // Cover swatches: a small checkerboard per book, its colours picked from the book's hash.
 const SWATCHES: [string, string][] = [
@@ -24,9 +25,6 @@ function Cover({ hash }: { hash: string }) {
   )
 }
 
-function KnightIcon() {
-  return <span className="brand-glyph" aria-hidden>♞</span>
-}
 
 const mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`
 
@@ -112,7 +110,7 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
       <div className="home-inner">
         <header className="home-nav">
           <div className="brand">
-            <span className="brand-mark"><KnightIcon /></span>
+            <Logo />
             <span>FolioChess</span>
           </div>
           <span className="pill mono">

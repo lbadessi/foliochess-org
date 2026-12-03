@@ -108,3 +108,4 @@
 .steps p { margin: 0; color: #cfc6b8; font-size: .86rem; line-height: 1.45; }
 .step-n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--h-gold); color: #2a2118; font-size: 12px; font-weight: 700; }
 @media (max-width: 720px) { .steps { grid-template-columns: 1fr; } }
+.brand-logo { display: block; flex: none; }
