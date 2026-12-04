@@ -2,18 +2,19 @@
 
 Live at https://foliochess.org
 
-Read chess books in the browser and analyze any diagram. Open a PDF, drag a
-box around a diagram, and the position opens on an analysis board with
-Stockfish. Everything runs on your device: the book never leaves the browser.
+Read chess books in your browser and analyze any diagram. Open a PDF: every diagram is
+found and read in the background, and a double-tap opens the position on an analysis board
+with Stockfish. Everything runs on your device: the book never leaves the browser.
+Free, no ads, no account.
 
-Status: early. Works today: PDF reading, manual diagram selection, a trained
-diagram detector for whole pages, in-browser
-position recognition, position checks, orientation and side-to-move detection,
-an edit-position mode, Stockfish analysis, and a local library (IndexedDB) that
-remembers books, diagrams, corrections and reading position.
-Opening a book finds every diagram once in the background (progress bar, pause, resumes where it stopped),
-several pages at once in Web Workers; reopening it is instant. A 67-page book takes about 13 seconds.
+Status: early. Works today: PDF reading (including scanned books), a trained diagram
+detector, in-browser position recognition, position checks, orientation and side-to-move
+detection, an edit-position mode for misreads, Stockfish analysis, and a local library
+(IndexedDB) that remembers books, diagrams, corrections and reading position.
+Each book is processed once, several pages at a time in Web Workers; reopening it is instant.
 Next: notes and bookmarks, EPUB/DJVU, then optional sign-in and sync.
+
+Feedback and bug reports: open an issue, or use the Contact page on the site.
 
 ## Run it
 
@@ -26,7 +27,8 @@ npm run build      # static site in dist/, deployable to any static host
 ## How it works
 
 1. **Render**: pdf.js draws each page (only pages near the screen).
-2. **Select**: you drag a box around a diagram; only that region is rendered at high resolution.
+2. **Find**: a small detector model finds every diagram on each page (you can also drag a box
+   around one by hand); only that region is rendered at high resolution.
 3. **Read**: the board is found inside the box and cut into 64 squares; a small CNN
    (ONNX Runtime Web, ~1.3 MB) classifies each square as empty or one of 12 pieces.
 4. **Check**: one king per side, no pawns on the first or last rank, the side not to move
@@ -97,3 +99,21 @@ The repository is private and has no license yet. Components:
 Stockfish.js (GPL-3.0), pdf.js (Apache-2.0), chess.js (BSD-2), react-chessboard (MIT),
 ONNX Runtime Web (MIT), fenshot model and training script (MIT).
 Training fonts and piece sets are downloaded at training time and never committed or shipped.
+
+## License
+
+FolioChess is free software: you can redistribute it and/or modify it under the terms of the
+GNU Affero General Public License, version 3 or (at your option) any later version. See
+[LICENSE](LICENSE). If you run a modified version as a website, the AGPL asks you to offer
+your users its source code.
+
+Third-party parts keep their own licenses, listed on the site's Credits page:
+Stockfish (GPL-3.0, served unmodified as a separate program), pdf.js (Apache-2.0),
+ONNX Runtime Web (MIT), fenshot (MIT), chess.js (BSD-2-Clause), react-chessboard (MIT),
+React (MIT) and idb (ISC).
+
+The sample book in `public/samples/` is *My Chess Career* by J. R. Capablanca (1920) in the
+Chessage Classics edition. The original text is in the public domain; the edition's new
+material is © 2026 Chessage, licensed under
+[CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/). It is not covered by
+the AGPL: share it unchanged and non-commercially, crediting Chessage.
