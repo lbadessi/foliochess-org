@@ -36,7 +36,8 @@ const GLYPH: Record<string, string> = {
   K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙',
   k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟',
 }
-const ENGINE_KEY = 'analysis.engine'
+// v2: the engine starts off until the reader turns it on (the old key defaulted to on).
+const ENGINE_KEY = 'analysis.engine.v2'
 
 /** react-chessboard piece codes ("wP", "bk") to FEN letters. */
 function fromPieceType(t: string): string {
@@ -75,7 +76,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   const [brush, setBrush] = useState<string | null>('P')
   const [line, setLine] = useState<string[]>([]) // SAN moves played from the diagram position
   const [ply, setPly] = useState(0) // how many of them are on the board
-  const [engineOn, setEngineOn] = useState(() => localStorage.getItem(ENGINE_KEY) !== 'off')
+  const [engineOn, setEngineOn] = useState(() => localStorage.getItem(ENGINE_KEY) === 'on')
   const [menu, setMenu] = useState(false)
   const [copied, setCopied] = useState(false)
   const [lines, setLines] = useState<EngineLine[]>([])
