@@ -1,0 +1,12 @@
+{
+  // Static site: Cloudflare serves the Vite build from dist/.
+  "name": "chess-ebook-reader",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    // The app routes with #/..., so unknown paths fall back to index.html (same as the live site today).
+    "not_found_handling": "single-page-application"
+  },
+  // Needed by `wrangler preview`, which builds the dev branch's preview site.
+  "previews": {}
+}
