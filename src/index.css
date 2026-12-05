@@ -79,12 +79,15 @@ button.big { font-size: 1.1rem; padding: 12px 22px; }
 .page.selecting .hitbox { pointer-events: none; }
 /* Invisible, selectable text over a PDF page (moves in it are clickable). */
 .text-host { position: absolute; inset: 0; overflow: hidden; line-height: 1; }
-.textLayer span { position: absolute; color: transparent; white-space: pre; transform-origin: 0 0; cursor: text; }
+.textLayer > div > *, .textLayer > div > .mv > * { position: absolute; color: transparent; white-space: pre; transform-origin: 0 0; cursor: text; font-weight: normal; }
 .textLayer ::selection { background: rgba(47,111,79,.3); }
 .textLayer .pdf-fig { display: none; }
-.textLayer .mv { position: static; cursor: pointer; border-radius: 2px; text-decoration: underline dotted rgba(47,111,79,.7); text-underline-offset: 2px; }
-.textLayer .mv:hover { background: rgba(47,111,79,.15); }
-.textLayer .mv.current { background: rgba(47,111,79,.3); text-decoration: none; }
+/* A move is one span, or a span around the pieces of text it is printed in (piece symbol, square). */
+.textLayer .mv, .textLayer .mv > * { cursor: pointer; border-radius: 2px; border-bottom: 2px dotted rgba(47,111,79,.6); }
+.textLayer .mv:hover, .textLayer .mv:hover > * { background: rgba(47,111,79,.15); }
+.textLayer .mv.current, .textLayer .mv.current > * { background: rgba(47,111,79,.3); border-bottom-color: transparent; }
+/* A span lifted around placed pieces has no box of its own: only its pieces are drawn. */
+.textLayer > div > .mv, .textLayer > div > .mv:hover, .textLayer > div > .mv.current { position: static; border: 0; background: none; }
 .page.selecting .text-host { pointer-events: none; }
 .selection { position: absolute; border: 2px dashed var(--accent); background: rgba(47,111,79,.1); pointer-events: none; }
 .selection.busy { display: grid; place-items: center; color: var(--accent); font-weight: 600; background: rgba(255,255,255,.6); }

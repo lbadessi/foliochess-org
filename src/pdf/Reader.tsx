@@ -98,6 +98,7 @@ export function Reader({ bookHash, onExit }: Props) {
         if (++n === 6 || n === order.length) setLayers([...built])
       }
       layersRef.current = built
+      ;(window as unknown as { __layers?: HTMLDivElement[] }).__layers = built
       setLayers(built)
       await relinkAll()
     })()
@@ -146,7 +147,8 @@ export function Reader({ bookHash, onExit }: Props) {
     // A drag that selected text is not a click on a move.
     if (window.getSelection()?.toString()) return
     scrollRef.current?.querySelectorAll('span.mv.current').forEach((x) => x.classList.remove('current'))
-    mv.classList.add('current')
+    // A move printed in two pieces (symbol and square) is two spans with the same link.
+    mv.closest('.textLayer')?.querySelectorAll('span.mv').forEach((x) => links.current.get(x) === ml && x.classList.add('current'))
     setActive(null)
     setMoveView((v) => ({ link: ml, n: (v?.n ?? 0) + 1 }))
     setPanelOpen(true)

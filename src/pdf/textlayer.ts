@@ -16,7 +16,15 @@ interface Item {
   scale: number
   eol: boolean
   family: string
+  /** Characters set in a bold font, of all characters (bold game moves vs plain notes). */
+  boldChars: number
+  /** Characters that have a weight (not spaces, piece symbols or check marks). */
+  letters: number
 }
+
+const NEUTRAL = /[\s♔-♟¢£¤¥¦†‡+#!?]/g
+
+const BOLD = /bold|black|heavy|semibold|demi|-bd\b/i
 
 let measureCtx: CanvasRenderingContext2D | null = null
 function measure(str: string, family: string) {
@@ -31,6 +39,24 @@ const PUA = /[-]/g
 export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement> {
   const vp = page.getViewport({ scale: 1 })
   const content = await page.getTextContent()
+  // Loads the page's fonts, so their names are known.
+  await page.getOperatorList().catch(() => null)
+  const boldFont = new Map<string, boolean>()
+  const isBold = (fontName: string) => {
+    let b = boldFont.get(fontName)
+    if (b === undefined) {
+      let name = ''
+      try {
+        name = (page.commonObjs.get(fontName) as { name?: string } | undefined)?.name ?? ''
+      } catch {
+        // not loaded: treat as regular
+      }
+      // Figurine and symbol fonts are often only cut in bold: they say nothing about the text's weight.
+      b = BOLD.test(name.replace(/^[A-Z]{6}\+/, '')) && !/fig|chess|merida|symbol|wingdings|dings/i.test(name)
+      boldFont.set(fontName, b)
+    }
+    return b
+  }
   const items: Item[] = []
   for (const it of content.items) {
     if (!('str' in it) || !it.str) continue
@@ -52,18 +78,23 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
     if (/^\s*\d{1,4}\s*$/.test(str) && (top < vp.height * 0.08 || top > vp.height * 0.9)) continue
     const w = it.width * Math.abs(a || d)
     const family = style?.fontFamily ?? 'sans-serif'
-    // Pieces printed in a chess font are separate items ("£" then "xf2"): join pieces of
-    // text that touch on the same line, so a move is one piece of text.
-    const last = items.at(-1)
-    if (last && !last.eol && Math.abs(top - last.top) < h * 0.3 && Math.abs(h - last.h) < h * 0.12 && Math.abs(tx[4] - (last.left + last.w)) < h * 0.15) {
-      last.str += str
-      last.w = tx[4] + w - last.left
-      last.eol = it.hasEOL
-      last.family = family
-      continue
-    }
-    items.push({ str, left: tx[4], top, h, w, scale: 1, eol: it.hasEOL, family })
+    const letters = str.replace(NEUTRAL, '').length
+    const bold = isBold(it.fontName) ? letters : 0
+    items.push({ str, left: tx[4], top, h, w, scale: 1, eol: it.hasEOL, family, boldChars: bold, letters })
   }
+  // A piece symbol or check sign has no weight of its own (chess fonts are often bold only):
+  // it takes the weight of the text it touches, so "♘" in "♘f3" is as bold as "f3".
+  items.forEach((it, k) => {
+    if (it.letters) return
+    const touching = (o: Item | undefined) => o && Math.abs(o.top - it.top) < it.h * 0.3 && Math.min(Math.abs(o.left - (it.left + it.w)), Math.abs(it.left - (o.left + o.w))) < it.h * 0.3
+    const next = items[k + 1]
+    const prev = items[k - 1]
+    const from = touching(next) && next!.letters ? next : touching(prev) && prev!.letters ? prev : undefined
+    if (from && from.boldChars * 2 > from.letters) {
+      it.boldChars = 1
+      it.letters = 1
+    }
+  })
   for (const it of items) {
     const measured = it.str.trim() ? measure(it.str, it.family) : 0
     if (measured > 0 && it.w > 0) it.scale = (it.w * 100) / (measured * it.h)
@@ -74,7 +105,7 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
   let par: HTMLDivElement | null = null
   let prev: Item | null = null
   let lineLeft = 0
-  let lastSpan: HTMLSpanElement | null = null
+  let lastSpan: HTMLElement | null = null
   for (const it of items) {
     const sameLine = prev && Math.abs(it.top - prev.top) < prev.h * 0.5 && it.left >= prev.left
     if (!sameLine) {
@@ -96,11 +127,15 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
       }
       lineLeft = it.left
     }
-    const span = document.createElement('span')
+    // Bold text is a <b>, which the move finder reads as the game's own moves.
+    const strong = it.boldChars * 2 > it.letters && it.boldChars > 0
+    const span = document.createElement(strong ? 'b' : 'span')
     span.textContent = it.str + (it.eol && !/[\s-]$/.test(it.str) ? ' ' : '')
     span.style.left = `${(100 * it.left) / vp.width}%`
     span.style.top = `${(100 * it.top) / vp.height}%`
     span.style.fontSize = `calc(var(--pw) * ${(it.h / vp.width).toFixed(5)})`
+    // The same font the width was measured in, so the stretch matches the printed text.
+    span.style.fontFamily = it.family
     if (Math.abs(it.scale - 1) > 0.01) span.style.transform = `scaleX(${it.scale.toFixed(3)})`
     par!.append(span)
     lastSpan = span
@@ -140,14 +175,24 @@ export function placeDiagrams(layer: HTMLDivElement, diagrams: Diagram[]) {
 
 function numberFor(layer: HTMLDivElement, r: Diagram['rect']): string | undefined {
   let best: { n: string; dist: number } | undefined
-  for (const s of layer.querySelectorAll<HTMLSpanElement>(':scope > div > span')) {
+  for (const s of layer.querySelectorAll<HTMLSpanElement>(':scope > div > *')) {
     const t = s.textContent?.trim() ?? ''
     if (!/^\d{1,4}\.?$/.test(t)) continue
     const x = parseFloat(s.style.left) / 100
     const y = parseFloat(s.style.top) / 100
     if (x < r.x - 0.15 || x > r.x + Math.min(0.05, r.w * 0.2) || y < r.y - 0.05 || y > r.y + r.h * 0.25) continue
+    // The board's own rank labels (a column of 1 to 8) are not a diagram number.
+    if (/^[1-8]$/.test(t) && rankColumn(layer, x)) continue
     const dist = Math.hypot(x - r.x, y - r.y)
     if (!best || dist < best.dist) best = { n: t.replace('.', ''), dist }
   }
   return best?.n
+}
+
+function rankColumn(layer: HTMLDivElement, x: number): boolean {
+  let n = 0
+  for (const s of layer.querySelectorAll<HTMLSpanElement>(':scope > div > *')) {
+    if (/^\s*[1-8]\s*$/.test(s.textContent ?? '') && Math.abs(parseFloat(s.style.left) / 100 - x) < 0.01) n++
+  }
+  return n >= 3
 }

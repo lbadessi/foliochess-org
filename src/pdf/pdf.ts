@@ -18,6 +18,8 @@ export function openPdf(data: ArrayBuffer) {
     wasmUrl: `${vendor}wasm/`,
     cMapUrl: `${vendor}cmaps/`,
     cMapPacked: true,
+    // Font names ("…-Bold") tell the move finder which moves are the game and which are notes.
+    fontExtraProperties: true,
     standardFontDataUrl: `${vendor}standard_fonts/`,
   })
 }
