@@ -284,7 +284,9 @@ export function EpubReader({ bookHash, onExit }: Props) {
       setNotice(
         n
           ? `Book processed: ${n} diagram${n === 1 ? '' : 's'} found. Double-tap any diagram to analyze it.`
-          : 'Book processed: no diagram pictures found. Double-tap any picture to read it as a diagram.',
+          : book.chapters.some((c) => c.images.length)
+            ? 'Book processed: no diagram pictures found. Double-tap any picture to read it as a diagram.'
+            : 'This EPUB has no pictures at all, so there are no diagrams to find. Copies made by automatic text conversion often lose them; the PDF of the same book may work better.',
       )
     })()
     return () => {
