@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { openEpub, DrmError, type EpubBook } from './epub'
 import { readImage, type ImageRead } from './find'
+import { linkMoves, unlinkMoves, type MoveLink } from './moves'
 import { AnalysisPanel } from '../analysis/AnalysisPanel'
 import { warmUpRecognizer } from '../recognition/recognizer'
 import { VISION_LANES } from '../recognition/vision'
@@ -46,12 +47,19 @@ export function EpubReader({ bookHash, onExit }: Props) {
   const [notice, setNotice] = useState<string | null>(null)
   const [fontScale, setFontScale] = useState(() => Number(localStorage.getItem('epub.font')) || 1)
   const [current, setCurrent] = useState(1)
+  const currentRef = useRef(1)
+  useEffect(() => {
+    currentRef.current = current
+  }, [current])
   const scrollRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLElement>(null)
   const sectionsRef = useRef<HTMLElement[]>([])
   const restored = useRef(false)
   const startChapter = useRef(1)
   const lastTap = useRef<{ key: string; t: number } | null>(null)
+  // Moves in the text that can be played on the board.
+  const links = useRef(new WeakMap<Element, MoveLink>())
+  const [moveView, setMoveView] = useState<{ link: MoveLink; el: Element; n: number } | null>(null)
   useEffect(() => {
     diagramsRef.current = diagrams
   }, [diagrams])
@@ -117,11 +125,50 @@ export function EpubReader({ bookHash, onExit }: Props) {
     const root = textRef.current
     if (!book || !root) return
     root.replaceChildren(...sectionsRef.current)
+    void relinkAll()
     if (!restored.current) {
       restored.current = true
       root.querySelector(`section[data-chapter="${startChapter.current}"]`)?.scrollIntoView()
     }
   }, [book])
+
+  /**
+   * Finds the moves in every chapter again (after new diagrams give fragments a
+   * start), the chapter in view first, yielding between chapters so the page
+   * stays responsive. Diagrams the games show were misread get fixed.
+   */
+  const linkRun = useRef(0)
+  async function relinkAll() {
+    const run = ++linkRun.current
+    const sections = sectionsRef.current
+    const at = Math.max(0, sections.findIndex((s) => Number(s.dataset.chapter) === currentRef.current))
+    const order = [...sections.slice(at), ...sections.slice(0, at)]
+    const total = { moves: 0, games: 0, checkpoints: 0, matched: 0, fixed: 0 }
+    for (const section of order) {
+      if (run !== linkRun.current) return
+      unlinkMoves(section)
+      const st = linkMoves(section, (fig) => diagramsRef.current.find((d) => d.img === (fig as HTMLElement).dataset.img), links.current)
+      total.moves += st.moves
+      total.games += st.games
+      total.checkpoints += st.checkpoints
+      total.matched += st.matched
+      for (const f of st.fixes) {
+        const d = diagramsRef.current.find((x) => x.id === f.id)
+        if (!d) continue
+        const fixed: Diagram = { ...d, placement: f.placement, sideToMove: f.side, sideSource: 'moves', minConfidence: 1, confidences: [], updatedAt: Date.now() }
+        try {
+          await putDiagram(fixed)
+        } catch {
+          continue // out of space: keep the picture's reading
+        }
+        diagramsRef.current = diagramsRef.current.map((x) => (x.id === d.id ? fixed : x))
+        setDiagrams((ds) => ds.map((x) => (x.id === d.id ? fixed : x)))
+        total.fixed++
+      }
+      await new Promise((r) => setTimeout(r, 0))
+    }
+    ;(window as unknown as { __moves?: typeof total }).__moves = total
+  }
 
   // Which chapter is being read: the one crossing the upper part of the view.
   const saveProgress = useRef<number | undefined>(undefined)
@@ -275,6 +322,7 @@ export function EpubReader({ bookHash, onExit }: Props) {
       await Promise.all(Array.from({ length: VISION_LANES }, lane))
       await saving
       if (stopped) return
+      void relinkAll()
       setProgress(null)
       if (full) {
         setNotice(`Diagram finding stopped: ${new StorageFullError().message} It will continue the next time you open this book.`)
@@ -323,6 +371,7 @@ export function EpubReader({ bookHash, onExit }: Props) {
   }
 
   const open = useCallback((d: Diagram) => {
+    setMoveView(null)
     setActive({ diagram: d, startInEdit: false })
     setPanelOpen(true)
   }, [])
@@ -350,6 +399,16 @@ export function EpubReader({ bookHash, onExit }: Props) {
   }
 
   function onClick(e: React.MouseEvent) {
+    const mv = (e.target as HTMLElement).closest<HTMLElement>('span.mv')
+    const ml = mv && links.current.get(mv)
+    if (mv && ml) {
+      textRef.current?.querySelectorAll('span.mv.current').forEach((x) => x.classList.remove('current'))
+      mv.classList.add('current')
+      setActive(null)
+      setMoveView((v) => ({ link: ml, el: mv, n: (v?.n ?? 0) + 1 }))
+      setPanelOpen(true)
+      return
+    }
     const link = (e.target as HTMLElement).closest<HTMLElement>('[data-epub-link]')
     if (!link) return
     e.preventDefault()
@@ -385,7 +444,10 @@ export function EpubReader({ bookHash, onExit }: Props) {
 
   function closePanel() {
     if (wide) setPanelOpen(false)
-    else setActive(null)
+    else {
+      setActive(null)
+      setMoveView(null)
+    }
   }
 
   async function saveCorrection(d: Diagram, next: Pick<Diagram, 'placement' | 'sideToMove' | 'orientation'>) {
@@ -422,8 +484,8 @@ export function EpubReader({ bookHash, onExit }: Props) {
   }
 
   const d = active?.diagram
-  const showPanel = wide ? panelOpen : !!active
-  const sideNote = d ? { caption: 'side to move from caption', default: 'side to move not printed', check: `${d.sideToMove === 'w' ? 'White' : 'Black'} to move (in check)`, user: 'side to move set by you' }[d.sideSource] : ''
+  const showPanel = wide ? panelOpen : !!active || !!moveView
+  const sideNote = d ? { caption: 'side to move from caption', default: 'side to move not printed', check: `${d.sideToMove === 'w' ? 'White' : 'Black'} to move (in check)`, user: 'side to move set by you', moves: 'checked against the game score' }[d.sideSource] : ''
   const chapters = book?.chapters ?? []
   const chapterName = (n: number) => {
     const t = chapters[n - 1]?.title ?? `Section ${n}`
@@ -482,7 +544,19 @@ export function EpubReader({ bookHash, onExit }: Props) {
 
       {showPanel && (
         <aside className="panel">
-          {d ? (
+          {moveView && !d ? (
+            <AnalysisPanel
+              key={`mv:${moveView.n}`}
+              placement={moveView.link.startFen.split(' ')[0]}
+              sideToMove={moveView.link.startFen.split(' ')[1] === 'b' ? 'b' : 'w'}
+              orientation="white"
+              startFen={moveView.link.startFen}
+              initialLine={moveView.link.sans.slice()}
+              initialPly={moveView.link.ply}
+              subtitle={`${moveView.link.label} · ${moveView.link.main ? 'from the game' : 'from a note'}`}
+              onClose={closePanel}
+            />
+          ) : d ? (
             <AnalysisPanel
               key={`${d.id}:${d.updatedAt}`}
               placement={d.placement}

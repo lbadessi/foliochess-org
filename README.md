@@ -7,7 +7,7 @@ found and read in the background, and a double-tap opens the position on an anal
 with Stockfish. Everything runs on your device: the book never leaves the browser.
 Free, no ads, no account.
 
-Status: early. Works today: PDF reading (including scanned books), DRM-free EPUB reading (diagrams found in the book's pictures), a trained diagram
+Status: early. Works today: PDF reading (including scanned books), DRM-free EPUB reading (diagrams found in the book's pictures, and moves in the text that can be clicked to play them on the board), a trained diagram
 detector, in-browser position recognition, position checks, orientation and side-to-move
 detection, an edit-position mode for misreads, Stockfish analysis, and a local library
 (IndexedDB) that remembers books, diagrams, corrections and reading position.

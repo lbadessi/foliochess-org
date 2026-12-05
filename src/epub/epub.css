@@ -24,3 +24,6 @@
   .epub-text { padding: 16px 16px 40vh; }
   .chapter-select { max-width: 9rem; }
 }
+.epub-text .mv { cursor: pointer; border-radius: 3px; text-decoration: underline dotted rgba(47,111,79,.45); text-underline-offset: 3px; }
+.epub-text .mv:hover { background: rgba(47,111,79,.12); }
+.epub-text .mv.current { background: rgba(47,111,79,.28); text-decoration: none; }

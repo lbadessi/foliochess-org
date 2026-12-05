@@ -360,7 +360,7 @@ export function Reader({ bookHash, onExit }: Props) {
 
   const d = active?.diagram
   const showPanel = wide ? panelOpen : !!active
-  const sideNote = d ? { caption: 'side to move from caption', default: 'side to move not printed', check: `${d.sideToMove === 'w' ? 'White' : 'Black'} to move (in check)`, user: 'side to move set by you' }[d.sideSource] : ''
+  const sideNote = d ? { caption: 'side to move from caption', default: 'side to move not printed', check: `${d.sideToMove === 'w' ? 'White' : 'Black'} to move (in check)`, user: 'side to move set by you', moves: 'checked against the game score' }[d.sideSource] : ''
 
   return (
     <div className={`reader${showPanel ? ' with-panel' : ''}`}>

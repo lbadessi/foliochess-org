@@ -27,6 +27,11 @@ export interface AnalysisPanelProps {
   onClose: () => void
   /** Set for a diagram from a book: enables "Report a misread". */
   report?: { book?: string; page?: number }
+  /** A full FEN for the start position (keeps castling rights and move numbers from a game). */
+  startFen?: string
+  /** Moves to load from the start position, and how many of them to show played. */
+  initialLine?: string[]
+  initialPly?: number
 }
 
 import { misreadHref as buildMisreadHref } from '../feedback'
@@ -74,8 +79,8 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
     props.startInEdit || !checkPosition(props.placement, props.sideToMove).ok ? 'edit' : 'analyze',
   )
   const [brush, setBrush] = useState<string | null>('P')
-  const [line, setLine] = useState<string[]>([]) // SAN moves played from the diagram position
-  const [ply, setPly] = useState(0) // how many of them are on the board
+  const [line, setLine] = useState<string[]>(() => props.initialLine ?? []) // SAN moves played from the diagram position
+  const [ply, setPly] = useState(() => props.initialPly ?? 0) // how many of them are on the board
   const [engineOn, setEngineOn] = useState(() => localStorage.getItem(ENGINE_KEY) === 'on')
   const [menu, setMenu] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -85,7 +90,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
 
   const dirty = placement !== props.placement || side !== props.sideToMove || orientation !== props.orientation
   const check = useMemo(() => checkPosition(placement, side), [placement, side])
-  const startFen = toFen(placement, side)
+  const startFen = props.startFen && placement === props.placement && side === props.sideToMove ? props.startFen : toFen(placement, side)
 
   // Position after the first `ply` moves of the line.
   const game = useMemo(() => {

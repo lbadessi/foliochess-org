@@ -107,7 +107,7 @@ export function checkPosition(placement: string, side: Side): PositionCheck {
 
 /** When no caption says who moves: if the side that would not be moving is in
  *  check, it must be that side's move. Returns the side to use and where it came from. */
-export function settleSide(placement: string, side: Side, source: 'caption' | 'default' | 'check' | 'user') {
+export function settleSide(placement: string, side: Side, source: Diagram['sideSource']) {
   if (source !== 'default' || checkPosition(placement, side).ok) return { side, source }
   const other: Side = side === 'w' ? 'b' : 'w'
   return checkPosition(placement, other).ok ? { side: other, source: 'check' as const } : { side, source }
