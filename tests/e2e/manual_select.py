@@ -22,7 +22,7 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: logs.append(f"pageerror: {e}"))
     page.goto(url)
     # Start with the analysis window closed so page geometry is stable while boxes are drawn.
-    page.evaluate("localStorage.setItem('reader.panel', 'off')")
+    page.evaluate("localStorage.setItem('reader.panel', 'off'); localStorage.setItem('analysis.engine.v2', 'on')")
     page.set_input_files("input[type=file]", pdf)
     page.wait_for_selector(".page canvas", timeout=20000)
     # Let the automatic first pass finish; boxes drawn below replace its finds.

@@ -8,6 +8,8 @@ import { recognizeDiagram, warmUpRecognizer } from '../recognition/recognizer'
 import { VISION_LANES } from '../recognition/vision'
 import { settled, settleSide, sideFromCaption } from '../chess/position'
 import type { Diagram, NormRect } from '../chess/types'
+import { buildPageText, placeDiagrams } from './textlayer'
+import { linkMoves, unlinkMoves, type MoveLink } from '../epub/moves'
 import { getBook, listDiagrams, putDiagram, deleteDiagram, updateBook, StorageFullError } from '../storage/db'
 
 interface Props {
@@ -40,6 +42,11 @@ export function Reader({ bookHash, onExit }: Props) {
   useEffect(() => {
     diagramsRef.current = diagrams
   }, [diagrams])
+  // Selectable text for every page, and the moves linked in it.
+  const [layers, setLayers] = useState<HTMLDivElement[]>([])
+  const layersRef = useRef<HTMLDivElement[]>([])
+  const links = useRef(new WeakMap<Element, MoveLink>())
+  const [moveView, setMoveView] = useState<{ link: MoveLink; n: number } | null>(null)
 
   // Load the book from IndexedDB.
   useEffect(() => {
@@ -70,6 +77,80 @@ export function Reader({ bookHash, onExit }: Props) {
       task?.destroy()
     }
   }, [bookHash])
+
+  // Build the text of every page in the background (the page in view first), then link the moves.
+  useEffect(() => {
+    if (!doc) return
+    let stopped = false
+    ;(async () => {
+      const built: HTMLDivElement[] = new Array(doc.numPages)
+      const first = Math.min(Math.max(1, current), doc.numPages)
+      const order = [...Array.from({ length: doc.numPages - first + 1 }, (_, i) => first + i), ...Array.from({ length: first - 1 }, (_, i) => i + 1)]
+      let n = 0
+      for (const p of order) {
+        if (stopped) return
+        try {
+          built[p - 1] = await buildPageText(await doc.getPage(p))
+        } catch {
+          built[p - 1] = Object.assign(document.createElement('div'), { className: 'textLayer' })
+        }
+        // Show the pages near the start right away; the rest arrive together.
+        if (++n === 6 || n === order.length) setLayers([...built])
+      }
+      layersRef.current = built
+      setLayers(built)
+      await relinkAll()
+    })()
+    return () => {
+      stopped = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc])
+
+  /** Finds the moves in the whole book again (after diagrams change), fixing diagrams the games show were misread. */
+  const linking = useRef(Promise.resolve())
+  function relinkAll() {
+    linking.current = linking.current.then(async () => {
+      const ls = layersRef.current
+      if (!ls.length) return
+      const t0 = performance.now()
+      const byPg = new Map<number, Diagram[]>()
+      for (const d of diagramsRef.current) byPg.set(d.page, [...(byPg.get(d.page) ?? []), d])
+      unlinkMoves(ls)
+      ls.forEach((l, i) => placeDiagrams(l, byPg.get(i + 1) ?? []))
+      const st = linkMoves(ls, (fig) => diagramsRef.current.find((d) => d.id === (fig as HTMLElement).dataset.id), links.current)
+      let fixed = 0
+      for (const f of st.fixes) {
+        const d = diagramsRef.current.find((x) => x.id === f.id)
+        if (!d) continue
+        const next: Diagram = { ...d, placement: f.placement, sideToMove: f.side, sideSource: 'moves', minConfidence: 1, confidences: [], updatedAt: Date.now() }
+        try {
+          await putDiagram(next)
+        } catch {
+          continue // out of space: keep the picture's reading
+        }
+        diagramsRef.current = diagramsRef.current.map((x) => (x.id === d.id ? next : x))
+        setDiagrams((ds) => ds.map((x) => (x.id === d.id ? next : x)))
+        fixed++
+      }
+      ;(window as unknown as { __moves?: unknown }).__moves = { ...st, fixes: undefined, fixed, ms: Math.round(performance.now() - t0) }
+    })
+    return linking.current
+  }
+
+  function onClick(e: React.MouseEvent) {
+    if (selecting) return
+    const mv = (e.target as HTMLElement).closest<HTMLElement>('span.mv')
+    const ml = mv && links.current.get(mv)
+    if (!mv || !ml) return
+    // A drag that selected text is not a click on a move.
+    if (window.getSelection()?.toString()) return
+    scrollRef.current?.querySelectorAll('span.mv.current').forEach((x) => x.classList.remove('current'))
+    mv.classList.add('current')
+    setActive(null)
+    setMoveView((v) => ({ link: ml, n: (v?.n ?? 0) + 1 }))
+    setPanelOpen(true)
+  }
 
   // Track the available width for responsive page sizing.
   useEffect(() => {
@@ -177,6 +258,7 @@ export function Reader({ bookHash, onExit }: Props) {
       else if (doubtful) setNotice('Some squares were hard to read. Please check the position.')
       setActive({ diagram, startInEdit: doubtful })
       setPanelOpen(true)
+      void relinkAll()
     } catch (e) {
       setNotice(e instanceof StorageFullError ? e.message : `Recognition failed: ${(e as Error).message}`)
     } finally {
@@ -300,6 +382,7 @@ export function Reader({ bookHash, onExit }: Props) {
       }
       if (!stopped) {
         setProgress(null)
+        void relinkAll()
         const n = diagramsRef.current.length
         setNotice(`Book processed: ${n} diagram${n === 1 ? '' : 's'} found. Double-tap any diagram to analyze it.`)
       }
@@ -322,7 +405,10 @@ export function Reader({ bookHash, onExit }: Props) {
 
   function closePanel() {
     if (wide) setPanelOpen(false)
-    else setActive(null)
+    else {
+      setActive(null)
+      setMoveView(null)
+    }
   }
 
   async function saveCorrection(d: Diagram, next: Pick<Diagram, 'placement' | 'sideToMove' | 'orientation'>) {
@@ -341,12 +427,16 @@ export function Reader({ bookHash, onExit }: Props) {
     }
     setDiagrams((ds) => ds.map((x) => (x.id === d.id ? updated : x)))
     setActive({ diagram: updated, startInEdit: false })
+    diagramsRef.current = diagramsRef.current.map((x) => (x.id === d.id ? updated : x))
+    void relinkAll()
   }
 
   async function removeDiagram(d: Diagram) {
     await deleteDiagram(d.id)
     setDiagrams((ds) => ds.filter((x) => x.id !== d.id))
+    diagramsRef.current = diagramsRef.current.filter((x) => x.id !== d.id)
     setActive(null)
+    void relinkAll()
   }
 
   if (error) {
@@ -359,7 +449,7 @@ export function Reader({ bookHash, onExit }: Props) {
   }
 
   const d = active?.diagram
-  const showPanel = wide ? panelOpen : !!active
+  const showPanel = wide ? panelOpen : !!active || !!moveView
   const sideNote = d ? { caption: 'side to move from caption', default: 'side to move not printed', check: `${d.sideToMove === 'w' ? 'White' : 'Black'} to move (in check)`, user: 'side to move set by you', moves: 'checked against the game score' }[d.sideSource] : ''
 
   return (
@@ -405,7 +495,7 @@ export function Reader({ bookHash, onExit }: Props) {
         </div>
       )}
 
-      <div className="pages" ref={scrollRef}>
+      <div className="pages" ref={scrollRef} onClick={onClick}>
         {doc &&
           Array.from({ length: doc.numPages }, (_, i) => i + 1).map((n) => (
             <PageView
@@ -424,13 +514,26 @@ export function Reader({ bookHash, onExit }: Props) {
                 setPanelOpen(true)
               }}
               onVisible={onVisible}
+              textLayer={layers[n - 1]}
             />
           ))}
       </div>
 
       {showPanel && (
         <aside className="panel">
-          {d ? (
+          {moveView && !d ? (
+            <AnalysisPanel
+              key={`mv:${moveView.n}`}
+              placement={moveView.link.startFen.split(' ')[0]}
+              sideToMove={moveView.link.startFen.split(' ')[1] === 'b' ? 'b' : 'w'}
+              orientation="white"
+              startFen={moveView.link.startFen}
+              initialLine={moveView.link.sans.slice()}
+              initialPly={moveView.link.ply}
+              subtitle={`${moveView.link.label} · ${moveView.link.main ? 'from the game' : 'from a note'}`}
+              onClose={closePanel}
+            />
+          ) : d ? (
             <AnalysisPanel
               key={`${d.id}:${d.updatedAt}`}
               placement={d.placement}

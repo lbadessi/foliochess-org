@@ -17,6 +17,8 @@ interface Props {
   onSelect: (page: PDFPageProxy, rect: NormRect) => void
   onOpen: (diagram: Diagram) => void
   onVisible: (pageNumber: number) => void
+  /** The page's invisible, selectable text (built by the reader, moves already linked). */
+  textLayer?: HTMLDivElement
 }
 
 const DOUBLE_TAP_MS = 350
@@ -29,6 +31,7 @@ export function PageView(props: Props) {
   const [near, setNear] = useState(false)
   const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const lastTap = useRef<{ id: string; t: number } | null>(null)
+  const textHost = useRef<HTMLDivElement>(null)
 
   const aspect = page ? page.view[3] / page.view[2] : props.aspect
   const height = Math.round(width * aspect)
@@ -76,6 +79,15 @@ export function PageView(props: Props) {
     return () => task.cancel()
   }, [near, page, width])
 
+  // Show the text layer while the page is near the view (the same nodes move in and out).
+  useEffect(() => {
+    const host = textHost.current
+    const layer = props.textLayer
+    if (!near || !host || !layer) return
+    host.replaceChildren(layer)
+    return () => layer.remove()
+  }, [near, props.textLayer])
+
   function toNorm(e: React.PointerEvent) {
     const r = wrapRef.current!.getBoundingClientRect()
     return {
@@ -117,13 +129,14 @@ export function PageView(props: Props) {
     <div
       ref={wrapRef}
       className={`page${selecting ? ' selecting' : ''}`}
-      style={{ width, height }}
+      style={{ width, height, '--pw': `${width}px` } as React.CSSProperties}
       data-page={pageNumber}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
     >
       {near ? <canvas ref={canvasRef} style={{ width, height }} /> : null}
+      {near && <div className="text-host" ref={textHost} />}
       {!page && <div className="page-loading">Page {pageNumber}</div>}
       {props.diagrams.map((d) => (
         <button

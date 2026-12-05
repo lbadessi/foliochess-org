@@ -46,18 +46,21 @@ export interface LinkStats {
 const FIGURINE: Record<string, string> = {
   '♔': 'K', '♚': 'K', '♕': 'Q', '♛': 'Q', '♖': 'R', '♜': 'R', '♗': 'B', '♝': 'B', '♘': 'N', '♞': 'N', '♙': 'P', '♟': 'P',
 }
+/** A game's heading after its number: "Name – Name" (players), within one line. */
+const SOLUTION_HEAD = /^\s*[A-ZÀ-Ý][^\n–—]{0,60}?\s[–—-]\s*[A-ZÀ-Ý]/u
+const CHESS_FONT: Record<string, string> = { '¢': 'K', '£': 'Q', '¤': 'N', '¥': 'B', '¦': 'R' }
 const DIAGRAM = '\u0001'
 const BLOCK = /^(p|div|li|h[1-6]|tr|table|blockquote|section|dd|dt|figure|figcaption|pre)$/
 
 // One alternation, tried left to right at each position.
 const TOKEN = new RegExp(
   [
-    '(1-0|0-1|½-½|1\\/2-1\\/2)', // 1 result
+    '(1[-–]0|0[-–]1|½[-–]½|1\\/2[-–]1\\/2)', // 1 result
     '([KQRBNP]?[a-h][1-8][-x:][a-h][1-8](?:=?[QRBN])?|O-O(?:-O)?|0-0(?:-0)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|P?[a-h](?:x[a-h])?[1-8](?:=?[QRBN])?)(?![a-z0-9])', // 2 move
     '(?<![\\d.])(\\d{1,3})(?!\\d)\\s*(\\.\\s?\\.\\s?\\.|…|\\.)?', // 3 number, 4 dots
     '(\\.\\.\\.|…)', // 5 black-to-move placeholder
     `(${DIAGRAM})`, // 6 diagram
-    '([+#!?=∓±⩲⩱∞]+|\\(D\\)|\\(\\d{1,2}[.:]\\d{2}\\)|[.,;:])', // 7 marks, clock times like (1.59), punctuation: the run goes on
+    '([+#!?=∓±⩲⩱∞²³µ÷–\\uF0FC]+|\\(D\\)|\\(\\d{1,2}[.:]\\d{2}\\)|[.,;:])', // 7 marks, clock times like (1.59), punctuation: the run goes on
     '([A-Za-z\\u00C0-\\u024F]+|[()\\[\\]{}]|\\S)', // 8 anything else: prose ends a run
   ].join('|'),
   'gu',
@@ -75,20 +78,22 @@ interface Run {
   moves: MoveTok[]
   block: Element | null
 }
-type Event = { kind: 'run'; run: Run } | { kind: 'diagram'; el: Element } | { kind: 'result'; block: Element | null; styled: boolean } | { kind: 'open' } | { kind: 'close' } | { kind: 'block' }
+type Event = { kind: 'run'; run: Run } | { kind: 'diagram'; el: Element; solution?: boolean } | { kind: 'result'; block: Element | null; styled: boolean } | { kind: 'open' } | { kind: 'close' } | { kind: 'block' }
 
 /** Undoes linkMoves (before linking again). */
-export function unlinkMoves(root: Element) {
-  root.querySelectorAll('span.mv').forEach((s) => s.replaceWith(...Array.from(s.childNodes)))
-  root.normalize()
+export function unlinkMoves(root: Element | Element[]) {
+  for (const r of Array.isArray(root) ? root : [root]) {
+    r.querySelectorAll('span.mv').forEach((s) => s.replaceWith(...Array.from(s.childNodes)))
+    r.normalize()
+  }
 }
 
 /**
- * Finds and links the moves in one chapter.
+ * Finds and links the moves in one chapter (or in a PDF's pages, read as one text).
  * @param diagramFor the diagram read from a picture (for fragments and checkpoints)
  */
 export function linkMoves(
-  root: Element,
+  root: Element | Element[],
   diagramFor: (fig: Element) => Diagram | undefined,
   links: WeakMap<Element, MoveLink>,
 ): LinkStats {
@@ -97,30 +102,38 @@ export function linkMoves(
   const pieces: { node: Text; start: number }[] = []
   const figs: Element[] = []
   let lastBlock: Element | null = null
+  const roots = Array.isArray(root) ? root : [root]
+  const rootSet = new Set<Element>(roots)
   const blockOf = (n: Node) => {
-    for (let e = n.parentElement; e && e !== root; e = e.parentElement) if (BLOCK.test(e.localName)) return e
-    return root
+    let e = n.parentElement
+    for (; e && !rootSet.has(e); e = e.parentElement) if (BLOCK.test(e.localName)) return e
+    return e
   }
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
-    acceptNode: (n) =>
-      n instanceof Element && n.classList.contains('epub-fig') ? NodeFilter.FILTER_ACCEPT : n instanceof Element ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT,
-  })
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (n instanceof Element) {
-      // A picture (the text inside it, if any, is skipped below).
-      text += `\n${DIAGRAM}\n`
-      figs.push(n)
-      continue
+  for (const r of roots) {
+    const walker = document.createTreeWalker(r, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+      acceptNode: (n) =>
+        n instanceof Element && n.classList.contains('epub-fig') ? NodeFilter.FILTER_ACCEPT : n instanceof Element ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT,
+    })
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n instanceof Element) {
+        // A picture (the text inside it, if any, is skipped below).
+        text += `\n${DIAGRAM}\n`
+        figs.push(n)
+        continue
+      }
+      if (n.parentElement?.closest('.epub-fig')) continue
+      const b = blockOf(n)
+      if (b !== lastBlock) {
+        text += '\n'
+        lastBlock = b
+      }
+      pieces.push({ node: n as Text, start: text.length })
+      for (const ch of n.textContent ?? '') text += FIGURINE[ch] ?? ch
     }
-    if (n.parentElement?.closest('.epub-fig')) continue
-    const b = blockOf(n)
-    if (b !== lastBlock) {
-      text += '\n'
-      lastBlock = b
-    }
-    pieces.push({ node: n as Text, start: text.length })
-    for (const ch of n.textContent ?? '') text += FIGURINE[ch] ?? ch
   }
+
+  // Chess fonts that print pieces as symbols ("¤xe5†" in Quality Chess books), when a square follows.
+  text = text.replace(/[¢£¤¥¦](?=[a-h]?[1-8]?x?[a-h][1-8])/g, (c) => CHESS_FONT[c]).replace(/[†‡]/g, (c) => (c === '†' ? '+' : '#'))
 
   // A common typo in converted books: the letter l for the digit 1 ("♕fl+", "♖xfl").
   text = text.replace(/([KQRBNx][a-h])l(?![a-z])/g, (_, a: string) => `${a}1`)
@@ -138,6 +151,13 @@ export function linkMoves(
   const styledAt = (i: number) => {
     const p = nodeAt(i)
     return !!p?.node.parentElement?.closest('b, strong, td, th')
+  }
+
+  // Diagrams numbered in the book (puzzle books), for solutions printed elsewhere.
+  const byNumber = new Map<string, Element>()
+  for (const f of figs) {
+    const num = (f as HTMLElement).dataset.num
+    if (num && !byNumber.has(num)) byNumber.set(num, f)
   }
 
   // 2. Tokens into runs of consecutive moves.
@@ -179,6 +199,14 @@ export function linkMoves(
     } else if (m[3]) {
       const n = Number(m[3])
       if (n < 1) continue
+      // "43. José Raúl Capablanca – Jacques Mieses": the solution to the diagram numbered 43.
+      const numbered = m[4] === '.' ? byNumber.get(m[3]) : undefined
+      if (numbered && SOLUTION_HEAD.test(text.slice(i + m[0].length, i + m[0].length + 90))) {
+        close()
+        pending = null
+        events.push({ kind: 'diagram', el: numbered, solution: true })
+        continue
+      }
       const dots = m[4]?.replace(/\s/g, '')
       pending = (n - 1) * 2 + (dots === '...' || dots === '…' ? 1 : 0)
     } else if (m[5]) {
@@ -212,6 +240,8 @@ export function linkMoves(
   let lastDiagram: Diagram | null = null
   // A diagram printed after the game's last move: a following run that doesn't continue the game may start a new fragment from it.
   let freshDiagram = false
+  // The next run is the solution to a numbered diagram: the main line, whatever its style.
+  let solution = false
   let notes: { line: Line; block: Element | null }[] = []
 
   const label = (t: MoveTok, san: string) => `${Math.floor(t.ply / 2) + 1}${t.ply % 2 ? '...' : '.'}${san}`
@@ -274,12 +304,12 @@ export function linkMoves(
    * colour, a piece that isn't there, a doubtful square read as something else)
    * and keep the one that lets the whole fragment be played.
    */
-  const fromDiagram = (d: Diagram, ply: number, moves: MoveTok[]): Line | null => {
+  const fromDiagram = (d: Diagram, ply: number, moves: MoveTok[], repair = true): Line | null => {
     const side = ply % 2 ? 'b' : 'w'
     if (d.sideToMove !== side && d.sideSource !== 'default' && d.sideSource !== 'check') return null
     let placement = d.placement
     let best = playable(fenFor(placement, side, ply), moves)
-    if (best < moves.length && !d.corrected) {
+    if (best < moves.length && !d.corrected && repair) {
       const cells = expand(placement)
       // Doubtful squares first: confidences are in A1..H8 order.
       const conf = (k: number) => d.confidences[(7 - Math.floor(k / 8)) * 8 + (k % 8)] ?? 1
@@ -362,6 +392,12 @@ export function linkMoves(
     if (ev.kind === 'diagram') {
       const d = diagramFor(ev.el)
       if (!d) continue
+      if (ev.solution) {
+        // A solution starts a new game from its diagram; the one before has ended.
+        game = null
+        notes = []
+        solution = true
+      }
       lastDiagram = d
       freshDiagram = true
       if (game) {
@@ -382,7 +418,11 @@ export function linkMoves(
     const styled = r.moves.filter((t) => t.styled).length * 2 >= r.moves.length
     // Without bold or tables anywhere in the chapter, a paragraph of nearly only moves is the game.
     const dense = !chapterStyled && mostlyMoves(r.block)
-    let mainRun = (styled || dense) && !stack.length
+    // Without any styling (a PDF's text), the game goes on in prose: a run at the game's next move
+    // that fits it continues it ("17.♕xg2 ♖g4 pins the queen. 17...♖g4 18.♗xc5").
+    const resumes = !chapterStyled && !!game && p === game.basePly + game.sans.length && playable(game.fens[game.fens.length - 1], r.moves) > 0
+    let mainRun = (styled || dense || solution || resumes) && !stack.length
+    solution = false
     if (mainRun) {
       const end = game ? game.basePly + game.sans.length : -1
       let fragment: Line | null = null
@@ -435,6 +475,7 @@ export function linkMoves(
       if (nb.block === r.block && p >= nb.line.basePly && p <= nb.line.basePly + nb.line.sans.length) candidates.push(nb.line)
     }
     if (game && p >= game.basePly && p <= game.basePly + game.sans.length) candidates.push(game)
+    let placed = false
     for (const base of candidates) {
       const line: Line = {
         startFen: base.startFen,
@@ -445,7 +486,16 @@ export function linkMoves(
       if (extend(line, r.moves, false)) {
         notes.push({ line, block: r.block })
         lastLine = line
+        placed = true
         break
+      }
+    }
+    // Moves in prose right after a diagram ("Solution: 35.♖d8#"): played from the diagram as it was read.
+    if (!placed && freshDiagram && lastDiagram && !stack.length) {
+      const line = fromDiagram(lastDiagram, p, r.moves, false)
+      if (line && extend(line, r.moves, false)) {
+        notes.push({ line, block: r.block })
+        lastLine = line
       }
     }
   }
