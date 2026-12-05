@@ -13,8 +13,11 @@ export type Orientation = 'white' | 'black'
 export interface Diagram {
   id: string
   bookHash: string
-  /** 1-based page number. */
+  /** 1-based page number (for EPUB books: the chapter's place in the reading order). */
   page: number
+  /** EPUB books only: the image the diagram is in (its path inside the book). */
+  img?: string
+  /** Where the board is: on the page for PDFs, inside the image for EPUBs. */
   rect: NormRect
   /** FEN piece placement of the real position (already un-flipped). */
   placement: string

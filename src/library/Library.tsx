@@ -37,7 +37,7 @@ const SAMPLE = {
 }
 
 const STEPS = [
-  { n: '1', title: 'Open a chess book', text: 'Pick a PDF. It is read inside your browser and never uploaded.' },
+  { n: '1', title: 'Open a chess book', text: 'Pick a PDF or EPUB. It is read inside your browser and never uploaded.' },
   { n: '2', title: 'Diagrams are found for you', text: 'Every diagram is found and read once, in the background, while you start reading.' },
   { n: '3', title: 'Double-tap to play it', text: 'The position opens on a board with Stockfish. If a piece was misread, fix it in the editor.' },
 ]
@@ -55,8 +55,9 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
   }, [])
 
   async function add(file: File) {
-    if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
-      alertBox(setBusy, 'Only PDF books are supported for now. EPUB and DJVU are coming.')
+    const format = /\.epub$/i.test(file.name) || file.type === 'application/epub+zip' ? 'epub' : /\.pdf$/i.test(file.name) || file.type === 'application/pdf' ? 'pdf' : null
+    if (!format) {
+      alertBox(setBusy, 'PDF and EPUB books are supported. DJVU is coming.')
       return
     }
     setBusy(`Adding ${file.name}…`)
@@ -71,7 +72,7 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
       }
       const now = Date.now()
       try {
-        await putBook({ hash, name: file.name.replace(/\.pdf$/i, ''), size: file.size, pageCount: 0, addedAt: now, openedAt: now, lastPage: 1, file })
+        await putBook({ hash, name: file.name.replace(/\.(pdf|epub)$/i, ''), size: file.size, format, pageCount: 0, addedAt: now, openedAt: now, lastPage: 1, file })
       } catch (e) {
         if (e instanceof StorageFullError) {
           alertBox(setBusy, e.message, 8000)
@@ -152,12 +153,12 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
               <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden>
                 <path d="M12 16V4M6 10l6-6 6 6M4 20h16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-              Open a PDF
+              Open a PDF or EPUB
             </button>
             <input
               ref={input}
               type="file"
-              accept="application/pdf,.pdf"
+              accept="application/pdf,.pdf,application/epub+zip,.epub"
               hidden
               onChange={(e) => {
                 const f = e.target.files?.[0]
@@ -191,7 +192,7 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
                       <Cover hash={b.hash} />
                       <div className="card-title">
                         <strong>{b.name}</strong>
-                        <span className="mono meta">PDF · {mb(b.size)}</span>
+                        <span className="mono meta">{b.format === 'epub' ? 'EPUB' : 'PDF'} · {mb(b.size)}</span>
                       </div>
                       <button className="trash" aria-label={`Remove ${b.name}`} onClick={() => remove(b)}>
                         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden>
@@ -201,7 +202,7 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
                     </div>
                     <div className="card-progress">
                       <div className="row">
-                        <span>{b.pageCount ? `Page ${b.lastPage} of ${b.pageCount}` : 'Not opened yet'}</span>
+                        <span>{b.pageCount ? `${b.format === 'epub' ? 'Chapter' : 'Page'} ${b.lastPage} of ${b.pageCount}` : 'Not opened yet'}</span>
                         <span className="mono">{b.pageCount ? `${pct}%` : ''}</span>
                       </div>
                       <div className="bar"><div style={{ width: `${pct}%` }} /></div>

@@ -2,12 +2,12 @@
 
 Live at https://foliochess.org
 
-Read chess books in your browser and analyze any diagram. Open a PDF: every diagram is
+Read chess books in your browser and analyze any diagram. Open a PDF or EPUB: every diagram is
 found and read in the background, and a double-tap opens the position on an analysis board
 with Stockfish. Everything runs on your device: the book never leaves the browser.
 Free, no ads, no account.
 
-Status: early. Works today: PDF reading (including scanned books), a trained diagram
+Status: early. Works today: PDF reading (including scanned books), DRM-free EPUB reading (diagrams found in the book's pictures), a trained diagram
 detector, in-browser position recognition, position checks, orientation and side-to-move
 detection, an edit-position mode for misreads, Stockfish analysis, and a local library
 (IndexedDB) that remembers books, diagrams, corrections and reading position.
@@ -109,8 +109,8 @@ your users its source code.
 
 Third-party parts keep their own licenses, listed on the site's Credits page:
 Stockfish (GPL-3.0, served unmodified as a separate program), pdf.js (Apache-2.0),
-ONNX Runtime Web (MIT), fenshot (MIT), chess.js (BSD-2-Clause), react-chessboard (MIT),
-React (MIT) and idb (ISC).
+ONNX Runtime Web (MIT), fenshot (MIT), fflate (MIT), chess.js (BSD-2-Clause),
+react-chessboard (MIT), React (MIT) and idb (ISC).
 
 The sample book in `public/samples/` is *My Chess Career* by J. R. Capablanca (1920) in the
 Chessage Classics edition. The original text is in the public domain; the edition's new

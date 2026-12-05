@@ -1,0 +1,50 @@
+[
+ {
+  "img": "images/d1.png",
+  "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR",
+  "side": "w",
+  "flipped": false
+ },
+ {
+  "img": "images/d2.jpg",
+  "fen": "6k1/5ppp/8/8/8/8/5PPP/3R2K1",
+  "side": "w",
+  "flipped": false
+ },
+ {
+  "img": "images/d3.png",
+  "fen": "r1b1k2r/ppppnppp/2n2q2/2b5/3NP3/2P1B3/PP3PPP/RN1QKB1R",
+  "side": "b",
+  "flipped": false
+ },
+ {
+  "img": "images/d4.jpg",
+  "fen": "8/8/8/4k3/8/8/4P3/4K3",
+  "side": "w",
+  "flipped": false
+ },
+ {
+  "img": "images/d5.png",
+  "fen": "r2q1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R",
+  "side": "w",
+  "flipped": false
+ },
+ {
+  "img": "images/d6.jpg",
+  "fen": "2r3k1/p4ppp/1p6/8/8/1P6/P4PPP/2R3K1",
+  "side": "b",
+  "flipped": true
+ },
+ {
+  "img": "images/d7.png",
+  "fen": "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR",
+  "side": "w",
+  "flipped": false
+ },
+ {
+  "img": "images/d8.jpg",
+  "fen": "4r1k1/pp3ppp/8/3q4/8/1P4P1/P4P1P/2RQ2K1",
+  "side": "w",
+  "flipped": false
+ }
+]

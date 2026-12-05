@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Library } from './library/Library'
-import { Reader } from './pdf/Reader'
+import { BookView } from './BookView'
 import { InfoPage, type InfoPageName } from './info/InfoPage'
 
 // Minimal hash routing so the back button and reloads work on any static host:
@@ -33,6 +33,6 @@ export default function App() {
   }, [])
 
   if (page) return <InfoPage key={hash} name={page} />
-  if (book) return <Reader bookHash={book} onExit={() => (location.hash = '#/')} />
+  if (book) return <BookView key={book} bookHash={book} onExit={() => (location.hash = '#/')} />
   return <Library onOpen={(h) => (location.hash = `#/book/${h}`)} />
 }

@@ -1,6 +1,6 @@
 // Position helpers: checks, FEN building, flipping, and caption reading.
 import { Chess } from 'chess.js'
-import type { Side } from './types'
+import type { Diagram, Side } from './types'
 
 export type Board = (string | null)[][] // [rank 8..1][file a..h]
 
@@ -132,4 +132,11 @@ export function sideFromCaption(text: string): Side | null {
   if (/[△▵]/.test(text)) return 'w'
   if (/[▲▴]/.test(text)) return 'b'
   return null
+}
+
+/** Diagrams saved before the side-to-move rule existed get it applied when loaded. */
+export function settled(d: Diagram): Diagram {
+  if (d.corrected) return d
+  const s = settleSide(d.placement, d.sideToMove, d.sideSource)
+  return s.side === d.sideToMove ? d : { ...d, sideToMove: s.side, sideSource: s.source }
 }

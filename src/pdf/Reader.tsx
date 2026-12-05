@@ -6,20 +6,13 @@ import { classic, findDiagramRects, overlaps } from './detect'
 import { AnalysisPanel } from '../analysis/AnalysisPanel'
 import { recognizeDiagram, warmUpRecognizer } from '../recognition/recognizer'
 import { VISION_LANES } from '../recognition/vision'
-import { settleSide, sideFromCaption } from '../chess/position'
+import { settled, settleSide, sideFromCaption } from '../chess/position'
 import type { Diagram, NormRect } from '../chess/types'
 import { getBook, listDiagrams, putDiagram, deleteDiagram, updateBook, StorageFullError } from '../storage/db'
 
 interface Props {
   bookHash: string
   onExit: () => void
-}
-
-/** Diagrams saved before the side-to-move rule existed get it applied when loaded. */
-function settled(d: Diagram): Diagram {
-  if (d.corrected) return d
-  const s = settleSide(d.placement, d.sideToMove, d.sideSource)
-  return s.side === d.sideToMove ? d : { ...d, sideToMove: s.side, sideSource: s.source }
 }
 
 export function Reader({ bookHash, onExit }: Props) {

@@ -23,6 +23,7 @@ const CREDITS: { name: string; what: string; license: string; url: string; note?
     url: 'https://github.com/mozilla/pdf.js',
     note: 'Its image decoders for scanned books include code from PDFium (BSD-3-Clause), OpenJPEG (BSD-2-Clause) and qcms (MIT); their license texts are served next to them in vendor/pdfjs/wasm/.',
   },
+  { name: 'fflate', what: 'Unzips EPUB books.', license: 'MIT', url: 'https://github.com/101arrowz/fflate' },
   { name: 'ONNX Runtime Web', what: 'Runs the diagram detector and the square classifier.', license: 'MIT', url: 'https://github.com/microsoft/onnxruntime' },
   { name: 'fenshot', what: 'Board finding and the tile format our square classifier uses; its training script was the starting point for ours.', license: 'MIT', url: 'https://github.com/scoriiu/fenshot' },
   { name: 'chess.js', what: 'Move rules and position checks.', license: 'BSD-2-Clause', url: 'https://github.com/jhlywa/chess.js' },
@@ -103,7 +104,7 @@ function Privacy() {
       <h1>Privacy</h1>
       <p className="lead">Your books never leave your device.</p>
       <ul className="facts">
-        <li><strong>No uploads.</strong> PDFs are opened, read and stored inside your browser. Diagram finding, piece recognition and Stockfish all run on your device.</li>
+        <li><strong>No uploads.</strong> Books (PDF and EPUB) are opened, read and stored inside your browser. Diagram finding, piece recognition and Stockfish all run on your device.</li>
         <li><strong>No account.</strong> There is nothing to sign up for. Your library, diagrams, corrections and reading position are kept in this browser's storage (IndexedDB) on this device only.</li>
         <li><strong>No tracking.</strong> The site sets no cookies and has no ads. Anonymous visit counts come from Cloudflare Web Analytics, with no cookies and no personal tracking. It never sees your books.</li>
         <li><strong>Leaving the site.</strong> "Open in Lichess" sends only the position (FEN) to lichess.org, and only when you click it.</li>

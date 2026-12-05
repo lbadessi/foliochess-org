@@ -8,6 +8,9 @@ export interface BookRecord {
   hash: string
   name: string
   size: number
+  /** Missing on books added before EPUB support: those are PDFs. */
+  format?: 'pdf' | 'epub'
+  /** Pages for PDFs, chapters for EPUBs. */
   pageCount: number
   addedAt: number
   openedAt: number

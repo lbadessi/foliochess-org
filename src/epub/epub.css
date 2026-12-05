@@ -1,0 +1,26 @@
+/* EPUB text: one readable column, the book's own styles left out. */
+.epub-pages { display: block; padding: 0; background: #f4efe6; }
+.epub-text {
+  max-width: 42rem; margin: 0 auto; padding: 24px 28px 40vh; background: #fff; min-height: 100%;
+  font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif; font-size: 100%; line-height: 1.6; color: #2a2118;
+  overflow-wrap: break-word; box-shadow: 0 1px 4px rgba(0,0,0,.12);
+}
+.epub-chapter + .epub-chapter { border-top: 1px solid #e6dccb; margin-top: 2.5em; padding-top: 1.5em; }
+.epub-text h1, .epub-text h2, .epub-text h3 { line-height: 1.25; margin: 1.2em 0 .6em; }
+.epub-text h1 { font-size: 1.6em; }
+.epub-text h2 { font-size: 1.3em; }
+.epub-text p { margin: 0 0 .9em; }
+.epub-text a { color: #2f6f4f; }
+.epub-text table { border-collapse: collapse; max-width: 100%; }
+.epub-text td, .epub-text th { padding: 2px 6px; }
+.epub-text img, .epub-text svg { max-width: 100%; height: auto; }
+.epub-text svg { max-height: 90vh; }
+.epub-fig { position: relative; display: inline-block; max-width: 100%; line-height: 0; vertical-align: middle; touch-action: manipulation; }
+.epub-fig > img, .epub-fig > svg { display: block; }
+/* A picture on its own line (the usual diagram layout) is centred. */
+.epub-fig.block { display: table; margin: .6em auto; }
+.chapter-select { max-width: 14rem; padding: 4px 6px; font: inherit; font-size: .88rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+@media (max-width: 820px) {
+  .epub-text { padding: 16px 16px 40vh; }
+  .chapter-select { max-width: 9rem; }
+}
