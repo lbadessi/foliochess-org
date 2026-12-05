@@ -180,7 +180,7 @@ export function EpubReader({ bookHash, onExit }: Props) {
 
   function toDiagram(chapter: number, img: string, el: Element, found: ImageRead | null): Diagram {
     const cap = captionFor(el)
-    const captionSide = sideFromCaption(cap.near) ?? sideFromCaption(cap.before)
+    const captionSide = sideFromCaption(cap.near) ?? found?.marker ?? sideFromCaption(cap.before)
     const placement = found?.read.placement ?? EMPTY
     const side = settleSide(placement, captionSide ?? 'w', captionSide ? 'caption' : 'default')
     const now = Date.now()

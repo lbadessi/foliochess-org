@@ -97,10 +97,12 @@ export async function openEpub(file: Blob): Promise<EpubBook> {
       props: item.getAttribute('properties') ?? '',
     })
   }
-  if (Array.from(opf.getElementsByTagNameNS('*', 'encryption')).length || files['META-INF/encryption.xml']) {
-    const enc = files['META-INF/encryption.xml'] ? read('META-INF/encryption.xml') : ''
-    // Font obfuscation is harmless; anything else means DRM.
-    if (/EncryptedData/.test(enc) && !/fonts?\b|obfuscat/i.test(enc)) throw new DrmError()
+  if (files['META-INF/encryption.xml']) {
+    // Publishers often obfuscate embedded fonts, which is harmless. Anything
+    // else listed as encrypted (the chapters, the pictures) means DRM.
+    const enc = parseXml(read('META-INF/encryption.xml'), 'application/xml')
+    const locked = Array.from(enc.getElementsByTagNameNS('*', 'CipherReference'), (c) => c.getAttribute('URI') ?? '')
+    if (locked.some((u) => !/\.(ttf|otf|woff2?)$/i.test(u))) throw new DrmError()
   }
 
   const blobs = new Map<string, Blob>()

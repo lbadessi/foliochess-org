@@ -6,7 +6,7 @@
 // detector's box as a hint, the same way PDF pages are handled. An image the
 // detector skips is still read whole when it is square-ish, and kept only if
 // that read is confident.
-import type { NormRect } from '../chess/types'
+import type { NormRect, Side } from '../chess/types'
 import { recognizeDiagram, type Recognition } from '../recognition/recognizer'
 import { detectModelInWorker } from '../recognition/vision'
 import { DET_H, DET_W } from '../pdf/detect-model'
@@ -16,6 +16,8 @@ export interface ImageRead {
   /** Where the board is, as fractions of the image. */
   rect: NormRect
   read: Recognition
+  /** A printed "W" or "B" beside the board (side to move), when there is one. */
+  marker: Side | null
 }
 
 /** Images smaller than this (in pixels, either side) are icons or ornaments. */
@@ -92,7 +94,75 @@ async function readAt(bmp: ImageBitmap, board: NormRect | null): Promise<ImageRe
         h: (b.y1 - b.y0) * region.h,
       }
     : region
-  return { rect: clamp({ x: rect.x - rect.w * 0.03, y: rect.y - rect.h * 0.03, w: rect.w * 1.06, h: rect.h * 1.06 }), read }
+  const out = clamp({ x: rect.x - rect.w * 0.03, y: rect.y - rect.h * 0.03, w: rect.w * 1.06, h: rect.h * 1.06 })
+  return { rect: out, read, marker: sideMarker(bmp, out) }
+}
+
+/**
+ * Some books print the side to move as a lone letter beside the board, "W" or
+ * "B" (Batsford style). Looks left, then right, of the board for one
+ * letter-sized mark. At the small sizes ebooks use, a W is about as wide as it
+ * is tall and has rows crossed by three strokes; a B is narrower and never has
+ * more than two. Coordinates (eight marks spread down the side) and frame
+ * lines are ignored.
+ */
+function sideMarker(bmp: ImageBitmap, board: NormRect): Side | null {
+  const W = bmp.width
+  const H = bmp.height
+  const y0 = Math.round(board.y * H)
+  const h = Math.round(board.h * H)
+  const strips = [
+    [0, Math.round(board.x * W)],
+    [Math.round((board.x + board.w) * W), W],
+  ]
+  for (const [x0, x1] of strips) {
+    const w = x1 - x0
+    if (w < 6 || h < 40) continue
+    const canvas = new OffscreenCanvas(w, h)
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, w, h)
+    ctx.drawImage(bmp, x0, y0, w, h, 0, 0, w, h)
+    const px = ctx.getImageData(0, 0, w, h).data
+    const ink = (x: number, y: number) => {
+      const i = (y * w + x) * 4
+      return px[i] + px[i + 1] + px[i + 2] < 3 * 175
+    }
+    // Columns that are mostly ink are a frame or a rule, not a letter.
+    const cols = Array.from({ length: w }, (_, x) => {
+      let n = 0
+      for (let y = 0; y < h; y++) n += ink(x, y) ? 1 : 0
+      return n < h * 0.4
+    })
+    let bx0 = w
+    let bx1 = -1
+    let by0 = h
+    let by1 = -1
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (!cols[x] || !ink(x, y)) continue
+        bx0 = Math.min(bx0, x)
+        bx1 = Math.max(bx1, x)
+        by0 = Math.min(by0, y)
+        by1 = Math.max(by1, y)
+      }
+    }
+    if (bx1 < 0) continue
+    const mw = bx1 - bx0 + 1
+    const mh = by1 - by0 + 1
+    if (mh < h * 0.03 || mh > h * 0.15 || mw < 3) return null
+    let maxRuns = 0
+    for (let y = by0; y <= by1; y++) {
+      let runs = 0
+      for (let x = bx0; x <= bx1; x++) if (cols[x] && ink(x, y) && !(x > bx0 && cols[x - 1] && ink(x - 1, y))) runs++
+      maxRuns = Math.max(maxRuns, runs)
+    }
+    const ratio = mw / mh
+    if (ratio >= 0.95 && maxRuns >= 3) return 'w'
+    if (ratio <= 0.9 && maxRuns <= 2) return 'b'
+    return null
+  }
+  return null
 }
 
 const score = (r: ImageRead | null) => (r ? (r.read.plausible ? 1 : 0) + r.read.minConfidence : -1)
