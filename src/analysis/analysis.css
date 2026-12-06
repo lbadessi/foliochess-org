@@ -3,8 +3,9 @@
 .analysis-title { display: flex; flex-direction: column; min-width: 0; }
 .analysis-title .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .analysis-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.analysis-board-row { display: flex; gap: 6px; align-items: stretch; }
-.analysis-board { flex: 1; min-width: 0; max-width: 560px; }
+.analysis-board-row { display: flex; gap: 6px; align-items: stretch; justify-content: center; }
+/* As wide as the panel allows, but never taller than the window. */
+.analysis-board { flex: 1; min-width: 0; max-width: max(280px, 100vh - 150px); }
 
 /* Switches and chips */
 .switch { display: inline-flex; align-items: center; gap: 8px; border: none; background: transparent; padding: 4px 2px; }

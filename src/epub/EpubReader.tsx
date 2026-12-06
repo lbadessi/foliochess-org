@@ -5,6 +5,8 @@ import { openEpub, DrmError, type EpubBook } from './epub'
 import { readImage, type ImageRead } from './find'
 import { highlightMove, linkMoves, unlinkMoves, type MoveLink } from './moves'
 import { AnalysisPanel } from '../analysis/AnalysisPanel'
+import { PanelDivider } from '../PanelDivider'
+import { usePanelWidth } from '../usePanelWidth'
 import { warmUpRecognizer } from '../recognition/recognizer'
 import { VISION_LANES } from '../recognition/vision'
 import { settled, settleSide, sideFromCaption } from '../chess/position'
@@ -43,6 +45,7 @@ export function EpubReader({ bookHash, onExit }: Props) {
   const [active, setActive] = useState<{ diagram: Diagram; startInEdit: boolean } | null>(null)
   const [panelOpen, setPanelOpen] = useState(() => localStorage.getItem('reader.panel') !== 'off')
   const [wide, setWide] = useState(() => window.matchMedia('(min-width: 821px)').matches)
+  const [panelWidth, setPanelWidth] = usePanelWidth()
   const [busyImg, setBusyImg] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [fontScale, setFontScale] = useState(() => Number(localStorage.getItem('epub.font')) || 1)
@@ -493,7 +496,10 @@ export function EpubReader({ bookHash, onExit }: Props) {
   }
 
   return (
-    <div className={`reader${showPanel ? ' with-panel' : ''}`}>
+    <div
+      className={`reader${showPanel ? ' with-panel' : ''}`}
+      style={wide ? ({ '--panel-w': `${panelWidth}px` } as React.CSSProperties) : undefined}
+    >
       <header className="topbar">
         <button onClick={onExit} aria-label="Back to library">← Library</button>
         <div className="title" title={title}>{title}</div>
@@ -542,6 +548,7 @@ export function EpubReader({ bookHash, onExit }: Props) {
         <article className="epub-text" ref={textRef} style={{ fontSize: `${fontScale * 100}%` }} />
       </div>
 
+      {showPanel && wide && <PanelDivider width={panelWidth} onChange={setPanelWidth} />}
       {showPanel && (
         <aside className="panel">
           {moveView && !d ? (

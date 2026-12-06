@@ -73,11 +73,29 @@ export function PageView(props: Props) {
     const dpr = Math.min(window.devicePixelRatio || 1, 3)
     const base = page.getViewport({ scale: 1 })
     const vp = page.getViewport({ scale: (width / base.width) * dpr })
-    canvas.width = Math.floor(vp.width)
-    canvas.height = Math.floor(vp.height)
-    const task = page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport: vp })
-    task.promise.catch(() => {})
-    return () => task.cancel()
+    // Draw off screen and swap the picture in when it's done, so a resize (zoom, or dragging the panel
+    // divider) shows the old picture stretched instead of a blank page. A page already drawn waits for
+    // the width to settle, so a drag doesn't start a render on every step.
+    let task: ReturnType<PDFPageProxy['render']> | undefined
+    const draw = () => {
+      const off = document.createElement('canvas')
+      off.width = Math.floor(vp.width)
+      off.height = Math.floor(vp.height)
+      task = page.render({ canvas: off, canvasContext: off.getContext('2d')!, viewport: vp })
+      task.promise
+        .then(() => {
+          canvas.width = off.width
+          canvas.height = off.height
+          canvas.getContext('2d')!.drawImage(off, 0, 0)
+          canvas.dataset.drawn = '1'
+        })
+        .catch(() => {})
+    }
+    const wait = canvas.dataset.drawn ? window.setTimeout(draw, 150) : (draw(), undefined)
+    return () => {
+      window.clearTimeout(wait)
+      task?.cancel()
+    }
   }, [near, page, width])
 
   // Show the text layer while the page is near the view (the same nodes move in and out).

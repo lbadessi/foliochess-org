@@ -1,9 +1,11 @@
 // The book reader: scrolling pages, manual diagram selection, analysis panel.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { openPdf, cropRegion, captionText, orientationFromLabels, type PDFDocumentProxy, type PDFPageProxy } from './pdf'
 import { PageView } from './PageView'
 import { classic, findDiagramRects, overlaps } from './detect'
 import { AnalysisPanel } from '../analysis/AnalysisPanel'
+import { PanelDivider } from '../PanelDivider'
+import { usePanelWidth } from '../usePanelWidth'
 import { recognizeDiagram, warmUpRecognizer } from '../recognition/recognizer'
 import { VISION_LANES } from '../recognition/vision'
 import { settled, settleSide, sideFromCaption } from '../chess/position'
@@ -30,6 +32,7 @@ export function Reader({ bookHash, onExit }: Props) {
   // study board); on phones it opens as a sheet when a diagram is double-tapped.
   const [panelOpen, setPanelOpen] = useState(() => localStorage.getItem('reader.panel') !== 'off')
   const [wide, setWide] = useState(() => window.matchMedia('(min-width: 821px)').matches)
+  const [panelWidth, setPanelWidth] = usePanelWidth()
   const [selecting, setSelecting] = useState(false)
   const [busy, setBusy] = useState<{ page: number; rect: NormRect } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -164,6 +167,18 @@ export function Reader({ bookHash, onExit }: Props) {
   }, [doc])
 
   const pageWidth = Math.round(Math.min(viewWidth - 24, 900) * zoom)
+
+  // Where the reader is, as a share of the whole book, so the same spot stays in view when the pages
+  // change size (zoom, or dragging the panel divider).
+  const scrollShare = useRef<number | null>(null)
+  const onScroll = () => {
+    const el = scrollRef.current
+    if (el) scrollShare.current = el.scrollTop / el.scrollHeight
+  }
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (el && scrollShare.current != null) el.scrollTop = scrollShare.current * el.scrollHeight
+  }, [pageWidth])
 
   // Jump back to the last page read, once.
   useEffect(() => {
@@ -455,7 +470,10 @@ export function Reader({ bookHash, onExit }: Props) {
   const sideNote = d ? { caption: 'side to move from caption', default: 'side to move not printed', check: `${d.sideToMove === 'w' ? 'White' : 'Black'} to move (in check)`, user: 'side to move set by you', moves: 'checked against the game score' }[d.sideSource] : ''
 
   return (
-    <div className={`reader${showPanel ? ' with-panel' : ''}`}>
+    <div
+      className={`reader${showPanel ? ' with-panel' : ''}`}
+      style={wide ? ({ '--panel-w': `${panelWidth}px` } as React.CSSProperties) : undefined}
+    >
       <header className="topbar">
         <button onClick={onExit} aria-label="Back to library">← Library</button>
         <div className="title" title={title}>{title}</div>
@@ -497,7 +515,7 @@ export function Reader({ bookHash, onExit }: Props) {
         </div>
       )}
 
-      <div className="pages" ref={scrollRef} onClick={onClick}>
+      <div className="pages" ref={scrollRef} onClick={onClick} onScroll={onScroll}>
         {doc &&
           Array.from({ length: doc.numPages }, (_, i) => i + 1).map((n) => (
             <PageView
@@ -521,6 +539,7 @@ export function Reader({ bookHash, onExit }: Props) {
           ))}
       </div>
 
+      {showPanel && wide && <PanelDivider width={panelWidth} onChange={setPanelWidth} />}
       {showPanel && (
         <aside className="panel">
           {moveView && !d ? (
