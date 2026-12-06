@@ -9,7 +9,7 @@ import { VISION_LANES } from '../recognition/vision'
 import { settled, settleSide, sideFromCaption } from '../chess/position'
 import type { Diagram, NormRect } from '../chess/types'
 import { buildPageText, placeDiagrams } from './textlayer'
-import { highlightMove, linkMoves, unlinkMoves, type MoveLink } from '../epub/moves'
+import { centerMove, highlightMove, linkMoves, unlinkMoves, type MoveLink } from '../epub/moves'
 import { getBook, listDiagrams, putDiagram, deleteDiagram, updateBook, StorageFullError } from '../storage/db'
 
 interface Props {
@@ -534,10 +534,17 @@ export function Reader({ bookHash, onExit }: Props) {
               initialPly={moveView.link.ply}
               onPlyChange={(p) => {
                 const el = highlightMove(layersRef.current, links.current, moveView.link.sans, p)
-                // On a page whose text isn't attached yet: bring that page into view (its text then attaches, highlighted).
+                // On a page whose text isn't attached yet: bring that page into view, then center the move once its
+                // text has attached (within a couple of seconds; otherwise the page stays in view).
                 if (el && !el.isConnected) {
                   const page = layersRef.current.findIndex((l) => l?.contains(el)) + 1
-                  scrollRef.current?.querySelector(`[data-page="${page}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+                  scrollRef.current?.querySelector(`[data-page="${page}"]`)?.scrollIntoView({ block: 'start' })
+                  const t0 = performance.now()
+                  const wait = () => {
+                    if (el.isConnected) centerMove(el)
+                    else if (performance.now() - t0 < 2500) requestAnimationFrame(wait)
+                  }
+                  requestAnimationFrame(wait)
                 }
               }}
               subtitle={`${moveView.link.label} · ${moveView.link.main ? 'from the game' : 'from a note'}`}

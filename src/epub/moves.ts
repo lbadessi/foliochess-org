@@ -88,8 +88,8 @@ type Event = { kind: 'run'; run: Run } | { kind: 'diagram'; el: Element; solutio
 /**
  * Highlights the move the board shows: the span(s) of `line` (a link's `sans`) at `ply`, or none for null or 0.
  * A move printed twice in one line's text goes to the copy nearest the one highlighted before.
- * Scrolls it into view only when it's off screen. Returns it, so a caller whose text isn't all on the page yet
- * (a PDF's layers are attached near the screen only) can bring its page into view.
+ * Keeps it in the middle of the reading area (see centerMove). Returns it, so a caller whose text isn't all on the
+ * page yet (a PDF's layers are attached near the screen only) can bring its page into view.
  */
 export function highlightMove(
   roots: Element | Element[] | null | undefined,
@@ -110,8 +110,24 @@ export function highlightMove(
   all.forEach((x) => x.classList.toggle('current', !!best && links.get(x) === best))
   if (!best) return null
   const el = all[bestAt]
-  if (el.isConnected) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  if (el.isConnected) centerMove(el)
   return el
+}
+
+/**
+ * Scrolls the reading area (the move's nearest scrolling ancestor, and nothing else on the page) so the move sits
+ * in its middle. A move already on the middle line doesn't scroll, so steps along one line keep the text still.
+ * One step glides; a jump of more than a screen (the start or end of a long game) goes there at once.
+ */
+export function centerMove(el: HTMLElement) {
+  let box = el.parentElement
+  while (box && !(/(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement
+  if (!box) return
+  const r = el.getBoundingClientRect()
+  const b = box.getBoundingClientRect()
+  const off = r.top + r.height / 2 - (b.top + b.height / 2)
+  if (Math.abs(off) <= Math.max(r.height, 12)) return
+  box.scrollTo({ top: box.scrollTop + off, behavior: Math.abs(off) > b.height ? 'auto' : 'smooth' })
 }
 
 /** Undoes linkMoves (before linking again). */
