@@ -123,11 +123,26 @@ export function centerMove(el: HTMLElement) {
   let box = el.parentElement
   while (box && !(/(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement
   if (!box) return
-  const r = el.getBoundingClientRect()
+  const r = drawnBox(el)
+  if (!r) return
   const b = box.getBoundingClientRect()
   const off = r.top + r.height / 2 - (b.top + b.height / 2)
   if (Math.abs(off) <= Math.max(r.height, 12)) return
   box.scrollTo({ top: box.scrollTop + off, behavior: Math.abs(off) > b.height ? 'auto' : 'smooth' })
+}
+
+/** Where a move is drawn: the box around it and its pieces. A span lifted around a PDF's placed pieces of text has
+ *  no box of its own (it sits at its line's corner, often far from the move), so only boxes with a size count. */
+function drawnBox(el: HTMLElement): { top: number; height: number } | null {
+  let top = Infinity
+  let bottom = -Infinity
+  for (const x of [el, ...Array.from(el.querySelectorAll('*'))]) {
+    const r = x.getBoundingClientRect()
+    if (!r.width || !r.height) continue
+    top = Math.min(top, r.top)
+    bottom = Math.max(bottom, r.bottom)
+  }
+  return top < bottom ? { top, height: bottom - top } : null
 }
 
 /** Undoes linkMoves (before linking again). */
