@@ -91,6 +91,7 @@
 }
 .home-foot a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .home-foot a:hover { color: var(--h-gold); }
+.home-foot .foot-note { flex-basis: 100%; }
 
 /* Sample book link and "How it works" */
 .sample-link {

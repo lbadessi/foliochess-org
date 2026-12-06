@@ -236,6 +236,7 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
             Analysis powered by Stockfish · <a href="#/credits">Credits &amp; licenses</a> · <a href="#/privacy">Privacy</a> · <a href="#/contact">Contact</a>
           </span>
           <span>Project by Salmane Lbadessi</span>
+          <span className="foot-note">FolioChess opens DRM-free books you own. It does not remove copy protection.</span>
         </footer>
       </div>
     </div>
