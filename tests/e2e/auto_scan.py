@@ -7,12 +7,13 @@ import json
 import sys
 
 from playwright.sync_api import sync_playwright
+from browser import launch
 
 url, pdf = sys.argv[1], sys.argv[2]
 truth = json.load(open(pdf.replace(".pdf", ".json")))
 bad = 0
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    b = launch(p)
     page = b.new_page(viewport={"width": 1400, "height": 1000})
     page.goto(url)
     page.set_input_files("input[type=file]", pdf)

@@ -3,10 +3,11 @@
 #   python3 tests/e2e/epub_scan.py http://localhost:4173/
 import json, sys
 from playwright.sync_api import sync_playwright
+from browser import launch
 URL = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:4173/'
 truth = json.load(open('tests/fixtures/test-book-epub.json'))
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path='/opt/pw-browsers/chromium-1243/chrome-linux64/chrome')
+    b = launch(p)
     pg = b.new_page(viewport={'width': 1500, 'height': 900})
     logs = []
     pg.on('console', lambda m: logs.append(f'{m.type}: {m.text}'))

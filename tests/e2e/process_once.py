@@ -7,11 +7,12 @@ import sys
 import time
 
 from playwright.sync_api import sync_playwright
+from browser import launch
 
 url, pdf = sys.argv[1], sys.argv[2]
 expected = int(sys.argv[3]) if len(sys.argv) > 3 else None
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    b = launch(p)
     page = b.new_page(viewport={"width": 1400, "height": 1000})
     page.goto(url)
     t0 = time.time()
