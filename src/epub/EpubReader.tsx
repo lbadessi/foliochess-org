@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { openEpub, DrmError, type EpubBook } from './epub'
 import { readImage, type ImageRead } from './find'
-import { linkMoves, unlinkMoves, type MoveLink } from './moves'
+import { highlightMove, linkMoves, unlinkMoves, type MoveLink } from './moves'
 import { AnalysisPanel } from '../analysis/AnalysisPanel'
 import { warmUpRecognizer } from '../recognition/recognizer'
 import { VISION_LANES } from '../recognition/vision'
@@ -553,6 +553,7 @@ export function EpubReader({ bookHash, onExit }: Props) {
               startFen={moveView.link.startFen}
               initialLine={moveView.link.sans.slice()}
               initialPly={moveView.link.ply}
+              onPlyChange={(p) => highlightMove(textRef.current, links.current, moveView.link.sans, p)}
               subtitle={`${moveView.link.label} · ${moveView.link.main ? 'from the game' : 'from a note'}`}
               onClose={closePanel}
             />

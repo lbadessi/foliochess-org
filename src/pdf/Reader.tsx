@@ -9,7 +9,7 @@ import { VISION_LANES } from '../recognition/vision'
 import { settled, settleSide, sideFromCaption } from '../chess/position'
 import type { Diagram, NormRect } from '../chess/types'
 import { buildPageText, placeDiagrams } from './textlayer'
-import { linkMoves, unlinkMoves, type MoveLink } from '../epub/moves'
+import { highlightMove, linkMoves, unlinkMoves, type MoveLink } from '../epub/moves'
 import { getBook, listDiagrams, putDiagram, deleteDiagram, updateBook, StorageFullError } from '../storage/db'
 
 interface Props {
@@ -532,6 +532,14 @@ export function Reader({ bookHash, onExit }: Props) {
               startFen={moveView.link.startFen}
               initialLine={moveView.link.sans.slice()}
               initialPly={moveView.link.ply}
+              onPlyChange={(p) => {
+                const el = highlightMove(layersRef.current, links.current, moveView.link.sans, p)
+                // On a page whose text isn't attached yet: bring that page into view (its text then attaches, highlighted).
+                if (el && !el.isConnected) {
+                  const page = layersRef.current.findIndex((l) => l?.contains(el)) + 1
+                  scrollRef.current?.querySelector(`[data-page="${page}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+                }
+              }}
               subtitle={`${moveView.link.label} · ${moveView.link.main ? 'from the game' : 'from a note'}`}
               onClose={closePanel}
             />

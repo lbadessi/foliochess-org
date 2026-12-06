@@ -32,6 +32,9 @@ export interface AnalysisPanelProps {
   /** Moves to load from the start position, and how many of them to show played. */
   initialLine?: string[]
   initialPly?: number
+  /** Told how many of `initialLine`'s moves are on the board while the board follows that line, or null once it
+   *  leaves it (an own move, an edited position). Lets the book highlight the move that is shown. */
+  onPlyChange?: (ply: number | null) => void
 }
 
 import { misreadHref as buildMisreadHref } from '../feedback'
@@ -129,6 +132,17 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
       setDepth(d)
     })
   }, [fen, mode, game, engineOn])
+
+  // Where the board is on the book's line, for the reader to highlight that move in the text.
+  const book = props.initialLine
+  const onBook =
+    !!book && placement === props.placement && side === props.sideToMove && ply <= book.length && line.slice(0, ply).every((m, i) => m === book[i])
+  const bookPly = onBook ? ply : null
+  const onPlyChange = useRef(props.onPlyChange)
+  onPlyChange.current = props.onPlyChange
+  useEffect(() => {
+    onPlyChange.current?.(bookPly)
+  }, [bookPly])
 
   // Arrow keys step through the moves, as on online analysis boards.
   useEffect(() => {

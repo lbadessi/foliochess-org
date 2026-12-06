@@ -85,6 +85,35 @@ interface Run {
 }
 type Event = { kind: 'run'; run: Run } | { kind: 'diagram'; el: Element; solution?: boolean } | { kind: 'result'; block: Element | null; styled: boolean } | { kind: 'open' } | { kind: 'close' } | { kind: 'block' }
 
+/**
+ * Highlights the move the board shows: the span(s) of `line` (a link's `sans`) at `ply`, or none for null or 0.
+ * A move printed twice in one line's text goes to the copy nearest the one highlighted before.
+ * Scrolls it into view only when it's off screen. Returns it, so a caller whose text isn't all on the page yet
+ * (a PDF's layers are attached near the screen only) can bring its page into view.
+ */
+export function highlightMove(
+  roots: Element | Element[] | null | undefined,
+  links: WeakMap<Element, MoveLink>,
+  line: string[],
+  ply: number | null,
+): HTMLElement | null {
+  if (!roots) return null
+  const all = (Array.isArray(roots) ? roots : [roots]).filter(Boolean).flatMap((r) => Array.from(r.querySelectorAll<HTMLElement>('span.mv')))
+  const before = all.findIndex((x) => x.classList.contains('current'))
+  let best: MoveLink | null = null
+  let bestAt = -1
+  for (let i = 0; ply && i < all.length; i++) {
+    const l = links.get(all[i])
+    if (l?.sans !== line || l.ply !== ply) continue
+    if (!best || (before >= 0 && Math.abs(i - before) < Math.abs(bestAt - before))) { best = l; bestAt = i }
+  }
+  all.forEach((x) => x.classList.toggle('current', !!best && links.get(x) === best))
+  if (!best) return null
+  const el = all[bestAt]
+  if (el.isConnected) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  return el
+}
+
 /** Undoes linkMoves (before linking again). */
 export function unlinkMoves(root: Element | Element[]) {
   for (const r of Array.isArray(root) ? root : [root]) {
