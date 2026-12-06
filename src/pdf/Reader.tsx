@@ -533,15 +533,17 @@ export function Reader({ bookHash, onExit }: Props) {
               initialLine={moveView.link.sans.slice()}
               initialPly={moveView.link.ply}
               onPlyChange={(p) => {
-                const el = highlightMove(layersRef.current, links.current, moveView.link.sans, p)
-                // On a page whose text isn't attached yet: bring that page into view, then center the move once its
-                // text has attached (within a couple of seconds; otherwise the page stays in view).
-                if (el && !el.isConnected) {
+                const hit = highlightMove(layersRef.current, links.current, moveView.link.sans, p)
+                // On a page whose text isn't attached yet: bring that page into view (gliding for a step of one
+                // move), then center the move once its text has attached (within a couple of seconds; otherwise the
+                // page stays in view).
+                if (hit && !hit.el.isConnected) {
+                  const { el, step } = hit
                   const page = layersRef.current.findIndex((l) => l?.contains(el)) + 1
-                  scrollRef.current?.querySelector(`[data-page="${page}"]`)?.scrollIntoView({ block: 'start' })
+                  scrollRef.current?.querySelector(`[data-page="${page}"]`)?.scrollIntoView({ block: 'start', behavior: step ? 'smooth' : 'auto' })
                   const t0 = performance.now()
                   const wait = () => {
-                    if (el.isConnected) centerMove(el)
+                    if (el.isConnected) centerMove(el, step)
                     else if (performance.now() - t0 < 2500) requestAnimationFrame(wait)
                   }
                   requestAnimationFrame(wait)

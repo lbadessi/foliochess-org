@@ -36,13 +36,14 @@ export function PageView(props: Props) {
   const aspect = page ? page.view[3] / page.view[2] : props.aspect
   const height = Math.round(width * aspect)
 
-  // Load and render only pages near the viewport.
+  // Load and render only pages near the viewport. "Near" is measured against the reading area that scrolls: a margin
+  // on the window would be cut off at that area's edge, so a page would load only once it showed.
   useEffect(() => {
     const el = wrapRef.current
     if (!el) return
     const io = new IntersectionObserver(
       ([entry]) => setNear(entry.isIntersecting),
-      { rootMargin: '150% 0px' },
+      { root: scrollingAncestor(el), rootMargin: '150% 0px' },
     )
     io.observe(el)
     const visible = new IntersectionObserver(
@@ -165,4 +166,10 @@ function normRect(d: { x0: number; y0: number; x1: number; y1: number }): NormRe
 
 function pos(r: NormRect): React.CSSProperties {
   return { left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }
+}
+
+/** The nearest ancestor that scrolls its content (the reader's page list), or null for the window. */
+function scrollingAncestor(el: Element): Element | null {
+  for (let p = el.parentElement; p; p = p.parentElement) if (/(auto|scroll)/.test(getComputedStyle(p).overflowY)) return p
+  return null
 }
