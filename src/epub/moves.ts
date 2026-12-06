@@ -57,7 +57,7 @@ const BLOCK = /^(p|div|li|h[1-6]|tr|table|blockquote|section|dd|dt|figure|figcap
 const TOKEN = new RegExp(
   [
     '(1[-–]0|0[-–]1|½[-–]½|1\\/2[-–]1\\/2)', // 1 result
-    '([KQRBNP]?[a-h][1-8][-x:][a-h][1-8](?:=?[QRBN])?|O-O(?:-O)?|0-0(?:-0)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|P?[a-h](?:x[a-h])?[1-8](?:=?[QRBN])?)(?![a-z0-9])', // 2 move
+    '([KQRBNP]?[a-h][1-8][-x:][a-h][1-8](?:=?[QRBN])?|O-O(?:-O)?|0-0(?:-0)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|P?[a-h](?:x[a-h])?[1-8](?:=?[QRBN])?|(?<=\\d\\s?(?:\\.{1,3}|…)\\s{0,2})[a-h] [1-8])(?![a-z0-9])', // 2 move ("13. a 4": a typo'd pawn move, only right after a number)
     '(?<![\\d.])(\\d{1,4})(?!\\d)\\s*(\\.\\s?\\.(?:\\s?\\.)?|…|\\.)?', // 3 number, 4 dots ("12..♗xf3" is Black's move too)
     '(\\.\\.\\.|…)', // 5 black-to-move placeholder
     `(${DIAGRAM})`, // 6 diagram
@@ -208,7 +208,7 @@ export function linkMoves(
         ply = 0
       } else if (last && (ply !== last.ply + 1 || last.styled !== styled)) close()
       const r: Run = run ?? (run = { moves: [], block: here, floating })
-      r.moves.push({ start: i, end: i + m[2].length, ply: ply ?? 0, san: m[2], styled, block: here, floating: r.floating })
+      r.moves.push({ start: i, end: i + m[2].length, ply: ply ?? 0, san: m[2].replace(' ', ''), styled, block: here, floating: r.floating })
     } else if (m[3]) {
       const n = Number(m[3])
       if (n < 1) continue
