@@ -6,7 +6,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { Chessboard, type PieceDropHandlerArgs } from 'react-chessboard'
-import { Engine, formatScore, type EngineLine } from './engine'
+import { formatScore, type EngineLine } from './engine'
+import { setEngineOn, sharedEngine, useEngineOn } from './engineState'
 import { checkPosition, flipPlacement, getSquare, setSquare, toFen } from '../chess/position'
 import type { Orientation, Side } from '../chess/types'
 import { EvalBar } from './EvalBar'
@@ -82,12 +83,11 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   const [brush, setBrush] = useState<string | null>('P')
   const [line, setLine] = useState<string[]>(() => props.initialLine ?? []) // SAN moves played from the diagram position
   const [ply, setPly] = useState(() => props.initialPly ?? 0) // how many of them are on the board
-  const [engineOn, setEngineOn] = useState(false) // off on every move and diagram opened: the engine is a spoiler until asked for
+  const engineOn = useEngineOn() // the reader's choice for the whole app: off until they turn it on
   const [menu, setMenu] = useState(false)
   const [copied, setCopied] = useState(false)
   const [lines, setLines] = useState<EngineLine[]>([])
   const [depth, setDepth] = useState(0)
-  const engineRef = useRef<Engine | null>(null)
 
   const dirty = placement !== props.placement || side !== props.sideToMove || orientation !== props.orientation
   const check = useMemo(() => checkPosition(placement, side), [placement, side])
@@ -107,27 +107,18 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   const fen = game?.fen() ?? startFen
   const lastMove = game?.history({ verbose: true }).at(-1)
 
-  // The engine (and its download) starts only once the user turns it on.
-  useEffect(
-    () => () => {
-      engineRef.current?.terminate()
-      engineRef.current = null
-    },
-    [],
-  )
-
+  // The app's one engine (started, and downloaded, only once the reader turns it on) analyzes this board's position;
+  // a new position, or this panel closing, stops the search for the old one.
   useEffect(() => {
     setLines([])
     setDepth(0)
-    if (!engineOn || mode !== 'analyze' || !game || game.isGameOver()) {
-      engineRef.current?.stop()
-      return
-    }
-    const engine = (engineRef.current ??= new Engine(3))
+    const engine = sharedEngine()
+    if (!engine || mode !== 'analyze' || !game || game.isGameOver()) return
     engine.analyze(fen, (l, d) => {
       setLines(l)
       setDepth(d)
     })
+    return () => engine.stop()
   }, [fen, mode, game, engineOn])
 
   // Where the board is on the book's line, for the reader to highlight that move in the text.

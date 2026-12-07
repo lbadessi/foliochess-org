@@ -23,6 +23,8 @@ export class Engine {
   /** Searches that were stopped but whose `bestmove` hasn't arrived yet;
    *  their trailing output belongs to the old position and is ignored. */
   private stale = 0
+  /** Counts analyze and stop calls, so that one waiting for the engine to load knows it was overtaken. */
+  private calls = 0
 
   constructor(multiPv = 3) {
     this.worker = new Worker(`${import.meta.env.BASE_URL}vendor/engine/stockfish.js`)
@@ -78,7 +80,10 @@ export class Engine {
   }
 
   async analyze(fen: string, listener: EngineListener, depth = 22) {
+    // A later analyze or stop while the engine is still loading cancels this one.
+    const call = ++this.calls
     await this.ready
+    if (call !== this.calls) return
     if (this.searching) {
       this.stale++
       this.send('stop')
@@ -93,6 +98,7 @@ export class Engine {
   }
 
   stop() {
+    this.calls++
     this.listener = null
     if (this.searching) {
       this.stale++

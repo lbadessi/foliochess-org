@@ -7,9 +7,10 @@
 # (tests/fixtures/moves-simple-chess.json), as a reader's library would hold them; then the book is opened from the
 # library, as on any later visit. With the real book (Dover's EPUB of Simple Chess, not in the repository), the app
 # reads its diagrams itself, which takes a few minutes.
-import io, json, os, re, struct, sys, tempfile, zipfile, zlib
+import json, os, re, sys, tempfile
 from playwright.sync_api import sync_playwright
 from browser import launch
+from fixture_book import SEED, build_epub
 
 URL = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:5173/'
 REAL = sys.argv[2] if len(sys.argv) > 2 else None
@@ -23,46 +24,6 @@ def check(name, cond, detail=''):
     if not cond:
         failures.append(name)
 
-
-def blank_png(w=40, h=40):
-    raw = b''.join(b'\x00' + b'\xff' * w * 3 for _ in range(h))
-    chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
-    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
-
-
-def build_epub(html, images):
-    body = html.replace('.jpg"', '.png"').replace('<br/>', '<br />')
-    xhtml = ('<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Open files</title></head>'
-             f'<body><h1>Open files</h1>{body}</body></html>')
-    items = ''.join(f'<item id="i{i}" href="images/{n}" media-type="image/png"/>' for i, n in enumerate(images))
-    opf = ('<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id">'
-           '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Moves test book</dc:title><dc:identifier id="id">moves-test</dc:identifier></metadata>'
-           f'<manifest><item id="ch" href="chapter.xhtml" media-type="application/xhtml+xml"/>{items}</manifest><spine><itemref idref="ch"/></spine></package>')
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, 'w') as z:
-        z.writestr(zipfile.ZipInfo('mimetype'), 'application/epub+zip')
-        z.writestr('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
-                   '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
-        z.writestr('OEBPS/content.opf', opf)
-        z.writestr('OEBPS/chapter.xhtml', xhtml)
-        for n in images:
-            z.writestr(f'OEBPS/images/{n}', blank_png())
-    return buf.getvalue()
-
-
-SEED = """
-async ({ diagrams }) => {
-  const db = await new Promise((res, rej) => { const r = indexedDB.open('chess-ebook-reader'); r.onsuccess = () => res(r.result); r.onerror = rej })
-  const get = (store, op) => new Promise((res) => { const q = op(db.transaction(store, 'readwrite').objectStore(store)); q.onsuccess = () => res(q.result) })
-  const [hash] = await get('books', (s) => s.getAllKeys())
-  for (const [img, d] of Object.entries(diagrams)) {
-    await get('diagrams', (s) => s.put({ id: 'test-' + img, bookHash: hash, page: 1, img: 'OEBPS/images/' + img.replace('.jpg', '.png'),
-      rect: { x: 0, y: 0, w: 1, h: 1 }, placement: d.placement, orientation: 'white', sideToMove: d.side, sideSource: d.source,
-      minConfidence: 0.99, confidences: [], corrected: false, createdAt: 0, updatedAt: 0 }))
-  }
-  return hash
-}
-"""
 
 # Positions after each move, by a separate replay of the expected moves (chess.js in strict SAN mode).
 ORACLE = """
