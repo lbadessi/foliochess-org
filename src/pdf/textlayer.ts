@@ -4,7 +4,7 @@
 //
 // Positions are fractions of the page and font sizes are multiples of the page
 // width (the --pw CSS variable), so one layer fits every zoom level.
-import { OPS } from 'pdfjs-dist'
+import { OPS, Util } from 'pdfjs-dist'
 import type { PDFPageProxy } from './pdf'
 import type { Diagram } from '../chess/types'
 
@@ -73,9 +73,7 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
     if (pua && pua >= str.replace(/\s/g, '').length / 2) continue
     const style = content.styles[it.fontName]
     // Page transform times the item's own: [a b c d e f] in viewport pixels at scale 1.
-    const [a, b, c, d, e, f] = vp.transform
-    const t = it.transform
-    const tx = [a * t[0] + c * t[1], b * t[0] + d * t[1], a * t[2] + c * t[3], b * t[2] + d * t[3], a * t[4] + c * t[5] + e, b * t[4] + d * t[5] + f]
+    const tx = Util.transform(vp.transform, it.transform)
     if (Math.abs(tx[1]) > Math.abs(tx[0]) * 0.1) continue // rotated text (spines, margins)
     const h = Math.hypot(tx[2], tx[3])
     if (h < 1) continue
@@ -83,7 +81,7 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
     const top = tx[5] - h * ascent
     // Running heads and page numbers at the very top or bottom.
     if (/^\s*\d{1,4}\s*$/.test(str) && (top < vp.height * 0.08 || top > vp.height * 0.9)) continue
-    const w = it.width * Math.abs(a || d)
+    const w = it.width * Math.abs(vp.transform[0] || vp.transform[3])
     const family = style?.fontFamily ?? 'sans-serif'
     const font = fontOf(it.fontName)
     // A piece set in a figurine font is a letter there ("K" in LaTeX's skak fonts, "Ke5" printed as K then e5 in the
@@ -166,15 +164,13 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
  * ClearScan text drawn in fonts traced from the scan). Follows the drawing's transforms to find each image's size.
  */
 function scanned(ops: { fnArray: number[]; argsArray: unknown[] }, width: number, height: number): boolean {
-  type M = [number, number, number, number, number, number]
-  const mul = (a: M, b: M): M => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]]
-  let ctm: M = [1, 0, 0, 1, 0, 0]
-  const stack: M[] = []
+  let ctm = [1, 0, 0, 1, 0, 0]
+  const stack: number[][] = []
   for (let k = 0; k < ops.fnArray.length; k++) {
     const fn = ops.fnArray[k]
     if (fn === OPS.save) stack.push(ctm)
     else if (fn === OPS.restore) ctm = stack.pop() ?? ctm
-    else if (fn === OPS.transform) ctm = mul(ctm, ops.argsArray[k] as M)
+    else if (fn === OPS.transform) ctm = Util.transform(ctm, ops.argsArray[k] as number[])
     else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject) {
       // An image fills the unit square of its transform.
       if (Math.abs(ctm[0] * ctm[3]) >= width * height * 0.8) return true
@@ -207,7 +203,6 @@ export function markNotation(layers: HTMLDivElement[]) {
     }
   }
   const notation = new Set([...count].filter(([, c]) => c.moves >= 12 && c.moves >= (c.moves + c.words) * 0.6).map(([f]) => f))
-  if (!notation.size) return
   for (const l of layers) {
     for (const s of l.querySelectorAll<HTMLElement>('span[data-f]')) {
       if (!notation.has(s.dataset.f!)) continue
@@ -231,7 +226,7 @@ export function placeDiagrams(layer: HTMLDivElement, diagrams: Diagram[]) {
   for (const s of layer.querySelectorAll<HTMLElement>(':scope > div > *')) {
     const x = parseFloat(s.style.left) / 100
     const y = parseFloat(s.style.top) / 100
-    const inside = diagrams.some((d) => x > d.rect.x - 0.005 && x < d.rect.x + d.rect.w && y > d.rect.y - 0.005 && y < d.rect.y + d.rect.h - 0.005)
+    const inside = !!layer.dataset.ocr && diagrams.some((d) => x > d.rect.x - 0.005 && x < d.rect.x + d.rect.w && y > d.rect.y - 0.005 && y < d.rect.y + d.rect.h - 0.005)
     if (inside) s.dataset.board = '1'
     else delete s.dataset.board
   }

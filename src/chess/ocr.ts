@@ -17,7 +17,7 @@
 // page's text): the reading is right-aligned in the word's place and padded with spaces before it, and `starts` maps
 // the token's start back to the start of the whole printed word, so the link covers it.
 import { Chess } from 'chess.js'
-import { playMove, type MoveFailure, type Resolved } from './san.ts'
+import { parseMove, playMove, type Resolved } from './san.ts'
 
 export interface Reading {
   /** The notation as plain SAN ("Qxd5", "Rfb8", "d5"). */
@@ -56,15 +56,16 @@ const GLYPHS: [RegExp, string[]][] = [
   [/^[.,]{0,2}[it][.,!]*$|^i+[.,]$|^[.,]?[ijJ][lL!][.,]?$|^il\.?$|^[£§]l?[L.]\.?$|^L$|^:&$|^&$/, ['B']],
 ]
 
+/** Misreadings that stand for two figurines each: W the king or the queen; t a knight or a bishop; i and ii a bishop
+ *  or a queen; l a knight or a rook; k the king or a bishop; Jl a rook or a bishop. */
+const TWO: Record<string, string[]> = { W: ['K', 'Q'], t: ['N', 'B'], i: ['B', 'Q'], l: ['N', 'R'], ii: ['B', 'Q'], k: ['K', 'B'], Jl: ['R', 'B'] }
+
 /** The pieces a figurine's misreading can be, most likely first; null when it isn't one. */
 export function piecesFor(glyph: string): string[] | null {
   if (/^[KQRBN]$/.test(glyph)) return [glyph]
   // A glyph the OCR couldn't name: a bishop most often, then a rook, a king or a queen.
   if (/^[.,]*�+[.,]?$/.test(glyph)) return ['B', 'R', 'K', 'Q', 'N']
-  // Single letters stand for two figurines each: W the king or the queen; t a knight or a bishop; i a bishop or a
-  // queen; l a knight or a rook; ii a bishop or a queen.
-  const two: Record<string, string[]> = { W: ['K', 'Q'], t: ['N', 'B'], i: ['B', 'Q'], l: ['N', 'R'], ii: ['B', 'Q'], k: ['K', 'B'], Jl: ['R', 'B'] }
-  if (two[glyph]) return two[glyph]
+  if (TWO[glyph]) return TWO[glyph]
   for (const [re, p] of GLYPHS) if (re.test(glyph)) return p
   const g = glyph.replace(/^[.,]+/, '')
   if (g !== glyph && g) return piecesFor(g)
@@ -122,14 +123,12 @@ export function readWord(core: string, where: Where): Reading[] | null {
     if (!m) return null
     const [, file, rank, cap, toFile, toRank] = m
     const head = core.slice(0, core.length - m[0].length)
-    const options: { glyph: string; from: string }[] = []
-    const fromPart = (file ?? '') + (rank ?? '')
-    options.push({ glyph: head, from: fromPart })
+    const options: { glyph: string; from: string; plain?: boolean }[] = [{ glyph: head, from: (file ?? '') + (rank ?? '') }]
     if (rank) options.push({ glyph: head + (file ?? '') + rank, from: '' })
     if (file) options.push({ glyph: head + file, from: rank ?? '' })
     // A colon is the rook's as often as a capture's (".a:hs" is ♖h5).
-    const colon = cap === ':' ? [head + (file ?? '') + (rank ?? '') + ':'] : []
-    for (const { glyph, from, plain } of [...options.map((o) => ({ ...o, plain: false })), ...colon.map((glyph) => ({ glyph, from: '', plain: true }))]) {
+    if (cap === ':') options.push({ glyph: head + (file ?? '') + (rank ?? '') + ':', from: '', plain: true })
+    for (const { glyph, from, plain } of options) {
       if (!glyph || /^[.,]+$/.test(glyph)) continue
       let pieces = piecesFor(glyph)
       let extra = 0
@@ -296,20 +295,23 @@ export function playReadings(chess: Chess, readings: Reading[], { fuzzy = false,
   for (const c of costs) {
     const found = new Map<string, string>()
     for (const r of readings) {
-      if (r.cost !== c) continue
-      const res = playMove(chess, r.san, { explain: false })
-      if (!res.ok) continue
-      chess.undo()
-      found.set(res.uci, r.san)
+      const res = r.cost === c ? probe(chess, r.san) : null
+      if (res?.ok) found.set(res.uci, r.san)
     }
     if (found.size === 1) {
       const res = playMove(chess, [...found.values()][0])
       return res.ok ? { ...res, corrected: c > 0 } : res
     }
-    if (found.size > 1) return { ok: false, reason: 'ambiguous' as MoveFailure, detail: `the scan's "${readings[0].san}" can be ${[...found.values()].join(' or ')}` }
+    if (found.size > 1) return { ok: false, reason: 'ambiguous', detail: `the scan's "${readings[0].san}" can be ${[...found.values()].join(' or ')}` }
   }
-  const r = playMove(chess, readings[0].san, { fuzzy, explain })
-  return r
+  return playMove(chess, readings[0].san, { fuzzy, explain })
+}
+
+/** The move `san` means in `chess`'s position, without playing it (and without working out why it fails). */
+function probe(chess: Chess, san: string): Resolved {
+  const res = playMove(chess, san, { explain: false })
+  if (res.ok) chess.undo()
+  return res
 }
 
 /**
@@ -320,13 +322,11 @@ export function playReadings(chess: Chess, readings: Reading[], { fuzzy = false,
 export function candidateMoves(chess: Chess, readings: Reading[], wide: boolean): string[] {
   const out = new Set<string>()
   for (const r of readings) {
-    const res = playMove(chess, r.san, { explain: false })
-    if (!res.ok) continue
-    chess.undo()
-    out.add(res.san)
+    const res = probe(chess, r.san)
+    if (res.ok) out.add(res.san)
   }
   if (wide) {
-    const to = new Set(readings.map((r) => r.san.match(/([a-h][1-8])(?:=[QRBN])?$/)?.[1]))
+    const to = new Set(readings.map((r) => parseMove(r.san)?.to))
     const capture = readings.every((r) => r.san.includes('x'))
     for (const m of chess.moves({ verbose: true })) if (to.has(m.to) && (!capture || m.captured)) out.add(m.san)
   }

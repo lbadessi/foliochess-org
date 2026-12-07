@@ -330,11 +330,18 @@ export function linkMoves(
   const printed = text
   const ocrReadings = new Map<number, Reading[]>()
   const ocrStarts = new Map<number, number>()
-  for (const [a, b] of ocrSpans) {
-    const r = repairOcrNotation(text.slice(a, b), (i) => styledAt(a + i))
-    text = text.slice(0, a) + r.text + text.slice(b)
-    for (const [k, v] of r.readings) ocrReadings.set(a + k, v)
-    for (const [k, v] of r.starts) ocrStarts.set(a + k, a + v)
+  if (ocrSpans.length) {
+    // (Joined once: the repaired spans keep their lengths, so the offsets stay the page text's.)
+    const parts: string[] = []
+    let at = 0
+    for (const [a, b] of ocrSpans) {
+      const r = repairOcrNotation(text.slice(a, b), (i) => styledAt(a + i))
+      parts.push(text.slice(at, a), r.text)
+      at = b
+      for (const [k, v] of r.readings) ocrReadings.set(a + k, v)
+      for (const [k, v] of r.starts) ocrStarts.set(a + k, a + v)
+    }
+    text = parts.join('') + text.slice(at)
   }
 
   // Chess fonts that print pieces as symbols ("¤xe5†" in Quality Chess books), when a square follows.
@@ -473,8 +480,8 @@ export function linkMoves(
   // that reason (for the problems report).
   let refused: { reason: MoveFailure; detail: string; fen: string } | null = null
   const failed = new Map<MoveTok, { reason: MoveFailure; detail: string; fen: string }>()
-  // Moves read from a scan's OCR, and whether the reading played was other than the OCR's own.
-  const reread = new Map<MoveTok, boolean>()
+  // Moves read from a scan's OCR whose reading played was other than the OCR's own.
+  const reread = new Set<MoveTok>()
   /**
    * Plays one move; null if no legal move fits it. playMove matches the notation against the position's
    * legal moves, so a disambiguation like "Rad1" picks the rook it names. With `fuzzy`, a move the book got
@@ -488,7 +495,9 @@ export function linkMoves(
       refused = { reason: r.reason, detail: r.detail, fen: chess.fen() }
       return null
     }
-    if (t.readings) reread.set(t, r.corrected)
+    // (The last play counts: a probe from another position may have needed a different reading.)
+    if (t.readings && r.corrected) reread.add(t)
+    else reread.delete(t)
     return r.san
   }
   /**
@@ -509,7 +518,7 @@ export function linkMoves(
     refused = seen
     if (fits.length !== 1) return null
     const san = chess.move(fits[0]).san
-    reread.set(t, true)
+    reread.add(t)
     return san
   }
   /** Plays a run's moves onto `line` from ply `from`; returns how many were legal. `ahead`: the main line's moves
@@ -1124,7 +1133,7 @@ export function linkMoves(
     if (link) stats.moves++
     if (link && tok.readings) {
       stats.ocr.linked++
-      if (reread.get(tok)) stats.ocr.corrected++
+      if (reread.has(tok)) stats.ocr.corrected++
     }
   }
   return stats
