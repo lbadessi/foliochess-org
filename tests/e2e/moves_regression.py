@@ -186,6 +186,52 @@ def later_game(pg):
     check('a variation on the game before stays with it', got == [['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'], ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5']], got)
 
 
+def misprints(pg):
+    print('Misprinted notation is read, so the game goes on past it')
+    # The Life and Games of Mikhail Tal, Tal - Keller, Zurich 1959: "16 ♕a4+ kd8" (a lowercase k, no figurine).
+    d = {'tk.png': {'placement': 'rn2kb1r/1bq2p1p/p3pp2/P2P4/1pp5/2N2N2/1P2BPPP/R2Q1RK1', 'side': 'w', 'source': 'caption', 'corrected': True}}
+    res = link(pg, '<p class="image"><img src="tk.png"/></p><p><b>14 dxe6 bxc3 15 ♘d4 ♖g8 16 ♕a4+ kd8 17 g3 ♗d5 18 ♖fd1 ♔c8 19 bxc3 ♗c5 '
+               '20 e7 ♘c6 21 ♗g4+ ♔b7 22 ♘b5 ♕e5 23 ♖e1 ♗e4 24 ♖ab1 <i>(D)</i></b></p>', d)
+    check_line(pg, res, 'a lowercase king ("kd8")', d['tk.png']['placement'] + ' w', 26,
+               ['dxe6', 'bxc3', 'Nd4', 'Rg8', 'Qa4+', 'Kd8', 'g3', 'Bd5', 'Rfd1', 'Kc8', 'bxc3', 'Bc5', 'e7', 'Nc6', 'Bg4+', 'Kb7', 'Nb5', 'Qe5',
+                'Re1', 'Be4', 'Rab1'], {5: 'e8d8'})
+    check('...and nothing is reported', res['stats']['problems'] == [], res['stats']['problems'])
+    # The book's next diagram, after 24 ♖ab1: the white queen on a4 read as a black one. A fragment that has played
+    # this far from its diagram fixes the picture where the recognizer was unsure (a4 is index 24 in A1..H8 order)...
+    after = 'r5r1/1k2Pp1p/p1n2p2/PNb1q3/Q1p1b1B1/2P3P1/5P1P/1R2R1K1'
+    score = ('<p class="image"><img src="tk.png"/></p><p><b>14 dxe6 bxc3 15 ♘d4 ♖g8 16 ♕a4+ kd8 17 g3 ♗d5 18 ♖fd1 ♔c8 19 bxc3 ♗c5 '
+             '20 e7 ♘c6 21 ♗g4+ ♔b7 22 ♘b5 ♕e5 23 ♖e1 ♗e4 24 ♖ab1 <i>(D)</i></b></p><p class="image"><img src="d24.png"/></p>'
+             '<p><b>24...♖xg4 25 ♖xe4 ♕xe4</b></p>')
+
+    def d24(conf_a4):
+        conf = [0.99] * 64
+        conf[24] = conf_a4
+        return {**d, 'd24.png': {'placement': after.replace('Q1p', 'q1p'), 'side': 'b', 'source': 'caption', 'confidences': conf}}
+
+    res = link(pg, score, d24(0.38))
+    fixes = res['stats']['fixes']
+    check('a fragment from a diagram fixes a doubtful square of the next diagram it reaches', fixes == ['d24.png'], res['stats'])
+    check('...and goes on', main_line(res)[-3:] == ['24...Rxg4', '25.Rxe4', '25...Qxe4'], main_line(res)[-3:])
+    res = link(pg, score, d24(0.95))
+    check('...never a square read clearly', res['stats']['fixes'] == [], res['stats'])
+    res = link(pg, '<p><b>1 e4 e5 2 nf3 nc6 3 Bb5 a6</b></p>')
+    check('lowercase knights', main_line(res) == ['1.e4', '1...e5', '2.Nf3', '2...Nc6', '3.Bb5', '3...a6'], main_line(res))
+    # Tal - Botvinnik, 1960: "7 0-0-0-0" is both sides castling short.
+    res = link(pg, '<p><b>1c4 f5 2 Nf3 Nf6 3 g3 g6 4 Bg2 Bg7 5 d4 d6 6 Nc3 e6 7 0-0-0-0 8 Qc2 Nc6</b></p>')
+    check_line(pg, res, '"0-0-0-0" (both sides castle)', START, 0,
+               ['c4', 'f5', 'Nf3', 'Nf6', 'g3', 'g6', 'Bg2', 'Bg7', 'd4', 'd6', 'Nc3', 'e6', 'O-O', 'O-O', 'Qc2', 'Nc6'], {12: 'e1g1', 13: 'e8g8'})
+    # A footnote marker right after a move is not a move number ("58 ♕f8+<sup>7</sup> ♔f6").
+    res = link(pg, '<p><b>1 e4 e5 2 ♘f3<sup>1</sup> ♘c6 3 ♗b5+<sup>12</sup> a6</b></p>')
+    check('a footnote marker after a move is skipped', main_line(res) == ['1.e4', '1...e5', '2.Nf3', '2...Nc6', '3.Bb5', '3...a6']
+          and res['stats']['problems'] == [], (main_line(res), res['stats']['problems']))
+    # "gxt5": the letter t printed for an f.
+    res = link(pg, '<p><b>1 g4 f5 2 gxt5 e6</b></p>')
+    check('"gxt5" is gxf5', main_line(res) == ['1.g4', '1...f5', '2.gxf5', '2...e6'], main_line(res))
+    res = link(pg, '<p><b>1 e4 c6 2 d4 d5</b></p><p>In answer to 1 e4 she plays only l...c6, the Caro-Kann.</p>')
+    note = [m['label'] for m in res['moves'] if m['para'] == 1]
+    check('"l...c6" is 1...c6', note == ['1.e4', '1...c6'], note)
+
+
 def repairs(pg):
     print('Diagrams rewritten from a game')
     # A game from move 1, then its final position: the picture lacks Black's a6 pawn. Whether the game may rewrite the
@@ -228,6 +274,7 @@ with sync_playwright() as p:
     notation(pg)
     errors(pg)
     later_game(pg)
+    misprints(pg)
     repairs(pg)
     b.close()
 print(f'\n{len(failures)} failed' if failures else '\nall passed')

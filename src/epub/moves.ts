@@ -240,6 +240,11 @@ export function linkMoves(
         lastBlock = b
       }
       pieces.push({ node: n as Text, start: text.length })
+      // A footnote marker ("58 ♕f8+<sup>7</sup> ♔f6") is no move number: read as blank space.
+      if (n.parentElement?.closest('sup') && /^\s*[\d*]+\s*$/.test(n.textContent ?? '')) {
+        text += ' '.repeat(n.textContent!.length)
+        continue
+      }
       for (const ch of n.textContent ?? '') text += FIGURINE[ch] ?? ch
     }
   }
@@ -254,6 +259,14 @@ export function linkMoves(
   text = text.replace(/(?<![A-Za-zÀ-ɏ])O(?=x?[a-h][1-8](?![a-z0-9]))/g, 'Q')
   // ...and a capital I for the digit 1 in a move number at the start of a line ("I. d4 d5 2. c4").
   text = text.replace(/(?<=\n\s*)I(?=\.\s?(?:[KQRBN]?[a-h]x?[a-h]?[1-8]|O-O))/g, '1')
+  // ...and the letter l for the 1 of a move number before dots ("only l...c6").
+  text = text.replace(/(?<![A-Za-zÀ-ɏ\d])l(?=(?:\.{2,3}|…)\s?(?:[KQRBN]?[a-h]x?[a-h]?[1-8]|O-O))/g, '1')
+  // ...and a piece letter set in lowercase where the figurine was left out ("16 ♕a4+ kd8"). Not b: "bxc3" is a pawn.
+  text = text.replace(/(?<![A-Za-zÀ-ɏ\d])[kqrn](?=[a-h]?[1-8]?x?[a-h][1-8](?![a-z0-9]))/g, (c) => c.toUpperCase())
+  // ...and the letter t for an f after a capture or a piece ("gxt5").
+  text = text.replace(/(?<=(?:[QRBN]|(?<![A-Za-z])[a-h]x|[QRBN]x))t(?=[1-8](?![a-z0-9]))/g, 'f')
+  // ...and both sides castling short as one word ("7 0-0-0-0 8 ♕c2"): read as "0-0 0-0".
+  text = text.replace(/(?<![\w-])([0O])-\1-\1-\1(?![\w-])/g, (_, o: string) => `${o}-${o} ${o}-${o}`)
 
   const nodeAt = (i: number) => {
     let lo = 0
@@ -655,9 +668,9 @@ export function linkMoves(
         stats.checkpoints++
         const [now, turn] = game.fens[game.fens.length - 1].split(' ')
         if (now === d.placement) stats.matched++
-        else if (game.basePly === 0 && game.sans.length >= 4 && turn === d.sideToMove && !d.corrected && squaresApart(now, d.placement) <= 4 && onlyDoubtfulSquares(d, now)) {
-          // A whole game replayed legally from move 1 is more reliable than a picture's
-          // squares the recognizer was unsure of: those are misreads, and are fixed.
+        else if ((game.basePly === 0 ? game.sans.length >= 4 : game.sans.length >= 8) && turn === d.sideToMove && !d.corrected && squaresApart(now, d.placement) <= 4 && onlyDoubtfulSquares(d, now)) {
+          // A whole game replayed legally from move 1 (or a fragment that has gone on for eight plies from its
+          // diagram) is more reliable than a picture's squares the recognizer was unsure of: those are misreads, and are fixed.
           stats.fixes.push({ id: d.id, placement: now, side: turn as 'w' | 'b' })
           stats.matched++
         }
