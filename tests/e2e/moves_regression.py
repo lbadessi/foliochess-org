@@ -7,7 +7,7 @@
 import json, os, sys
 from playwright.sync_api import sync_playwright
 from browser import launch
-from moves_harness import link
+from moves_harness import link, main_line
 
 URL = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:5173/'
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -159,6 +159,40 @@ def errors(pg):
     check('...but "3. Nxd4" (empty d4) is never read as Nd4', pr and pr[0]['label'] == '3.Nxd4' and 'nothing to capture on d4' in pr[0]['detail'], pr)
 
 
+def repairs(pg):
+    print('Diagrams rewritten from a game')
+    # A game from move 1, then its final position: the picture lacks Black's a6 pawn. Whether the game may rewrite the
+    # picture depends on how sure the recognizer was of a6 (confidences in A1..H8 order; a6 is index 40).
+    html = '<p><b>1. e4 e5 2. Nf3 Nc6 3. Bb5 a6</b></p><p class="image"><img src="end.png"/></p>'
+    read = 'r1bqkbnr/1ppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R'
+
+    def end(conf_a6):
+        conf = [0.99] * 64
+        conf[40] = conf_a6
+        return {'end.png': {'placement': read, 'side': 'w', 'source': 'caption', 'confidences': conf}}
+
+    res = link(pg, html, end(0.4))
+    check('a square the recognizer was unsure of is fixed from the game', res['stats']['fixes'] == ['end.png'], res['stats'])
+    res = link(pg, html, end(0.95))
+    check('a square it read clearly is not rewritten (the book may draw another position)', res['stats']['fixes'] == [], res['stats'])
+    res = link(pg, html, {'end.png': {'placement': read, 'side': 'w', 'source': 'caption'}})
+    check('without confidences, nothing is rewritten', res['stats']['fixes'] == [], res['stats'])
+
+    # Moves played from a diagram: the white rook on a1 was read as a black one, so "23. Ra8+" can't be played.
+    html = '<p class="image"><img src="frag.png"/></p><p><b>23. Ra8+ Kh7 24. Kg2</b></p>'
+
+    def frag(conf_a1):
+        conf = [0.99] * 64
+        conf[0] = conf_a1
+        return {'frag.png': {'placement': '6k1/8/8/8/8/8/8/r5K1', 'side': 'w', 'source': 'caption', 'confidences': conf}}
+
+    res = link(pg, html, frag(0.4))
+    check('moves after a diagram fix a square it was unsure of', res['stats']['fixes'] == ['frag.png'] and main_line(res) == ['23.Ra8+', '23...Kh7', '24.Kg2'], res)
+    res = link(pg, html, frag(0.95))
+    check('...never one it read clearly: the moves are reported instead', res['stats']['fixes'] == [] and not main_line(res)
+          and [p['label'] for p in res['stats']['problems']] == ['23.Ra8'], res['stats'])
+
+
 with sync_playwright() as p:
     b = launch(p)
     pg = b.new_page()
@@ -166,6 +200,7 @@ with sync_playwright() as p:
     simple_chess(pg)
     notation(pg)
     errors(pg)
+    repairs(pg)
     b.close()
 print(f'\n{len(failures)} failed' if failures else '\nall passed')
 sys.exit(1 if failures else 0)

@@ -23,7 +23,7 @@ async ({ html, diagrams }) => {
   for (const [img, d] of Object.entries(diagrams)) {
     byImg[img] = { id: img, bookHash: 'test', page: 1, img, rect: { x: 0, y: 0, w: 1, h: 1 }, placement: d.placement,
       orientation: 'white', sideToMove: d.side ?? 'w', sideSource: d.source ?? 'default', minConfidence: 1,
-      confidences: [], corrected: !!d.corrected, createdAt: 0, updatedAt: 0 }
+      confidences: d.confidences ?? [], corrected: !!d.corrected, createdAt: 0, updatedAt: 0 }
   }
   const links = new WeakMap()
   const stats = linkMoves(root, (fig) => byImg[fig.dataset.img], links)

@@ -437,8 +437,11 @@ export function linkMoves(
   /**
    * A game fragment starting from a diagram. When the moves stop being legal
    * part-way, the picture was probably misread: try small repairs (a piece's
-   * colour, a piece that isn't there, a doubtful square read as something else)
-   * and keep the one that lets the whole fragment be played.
+   * colour, a piece that isn't there, a square read as something else) on the
+   * squares the recognizer was unsure of, and keep the one that lets the whole
+   * fragment be played. A square it read clearly is never changed: moves that
+   * don't fit a clear picture belong to some other position (a later note, the
+   * next game), and the picture is not rewritten to suit them.
    */
   const fromDiagram = (d: Diagram, ply: number, moves: MoveTok[], repair = true): Line | null => {
     const side = ply % 2 ? 'b' : 'w'
@@ -447,9 +450,11 @@ export function linkMoves(
     let best = playable(fenFor(placement, side, ply), moves)
     if (best < moves.length && !d.corrected && repair) {
       const cells = expand(placement)
-      // Doubtful squares first: confidences are in A1..H8 order.
-      const conf = (k: number) => d.confidences[(7 - Math.floor(k / 8)) * 8 + (k % 8)] ?? 1
-      const doubtful = Array.from({ length: 64 }, (_, k) => k).sort((x, y) => conf(x) - conf(y)).slice(0, 10)
+      // The squares the recognizer was unsure of, least sure first (at most 10, to keep the search small).
+      const doubtful = Array.from({ length: 64 }, (_, k) => k)
+        .filter((k) => squareConfidence(d, k) < DOUBTFUL)
+        .sort((x, y) => squareConfidence(d, x) - squareConfidence(d, y))
+        .slice(0, 10)
       for (let round = 0; round < 3 && best < moves.length; round++) {
         let bestCells: string[] | null = null
         let bestScore = Math.max(0, best)
@@ -464,10 +469,11 @@ export function linkMoves(
         for (const pass of [0, 1]) {
           for (let k = 0; k < 64; k++) {
             const was = cells[k]
-            const options =
-              pass === 0
+            const options = !doubtful.includes(k)
+              ? []
+              : pass === 0
                 ? was === '.' ? [] : [was === was.toUpperCase() ? was.toLowerCase() : was.toUpperCase(), '.']
-                : doubtful.includes(k) ? [...'KQRBNPkqrbnp.'] : []
+                : [...'KQRBNPkqrbnp.']
             for (const o of options) {
               if (o === was) continue
               cells[k] = o
@@ -616,9 +622,9 @@ export function linkMoves(
         stats.checkpoints++
         const [now, turn] = game.fens[game.fens.length - 1].split(' ')
         if (now === d.placement) stats.matched++
-        else if (game.basePly === 0 && game.sans.length >= 4 && turn === d.sideToMove && !d.corrected && squaresApart(now, d.placement) <= 4) {
-          // A whole game replayed legally from move 1 is more reliable than a
-          // picture read square by square: a few differing squares are misreads.
+        else if (game.basePly === 0 && game.sans.length >= 4 && turn === d.sideToMove && !d.corrected && squaresApart(now, d.placement) <= 4 && onlyDoubtfulSquares(d, now)) {
+          // A whole game replayed legally from move 1 is more reliable than a picture's
+          // squares the recognizer was unsure of: those are misreads, and are fixed.
           stats.fixes.push({ id: d.id, placement: now, side: turn as 'w' | 'b' })
           stats.matched++
         }
@@ -917,6 +923,30 @@ function collapse(cells: string[]): string {
   const rows: string[] = []
   for (let r = 0; r < 8; r++) rows.push(cells.slice(r * 8, r * 8 + 8).join('').replace(/\.+/g, (m) => String(m.length)))
   return rows.join('/')
+}
+
+/** Below this, the recognizer wasn't sure of a square (the readers outline such diagrams as hard to read). */
+const DOUBTFUL = 0.7
+
+/**
+ * Whether every square on which `placement` differs from the diagram's reading is one the recognizer was unsure of.
+ * A game's moves can disagree with a picture the recognizer read clearly: the book skips moves, draws the position
+ * a move early, or a note was taken into the game. Then the picture, not the game, shows the diagram.
+ */
+function onlyDoubtfulSquares(d: Diagram, placement: string): boolean {
+  const x = expand(d.placement)
+  const y = expand(placement)
+  if (x.length !== 64 || y.length !== 64) return false
+  for (let k = 0; k < 64; k++) if (x[k] !== y[k] && squareConfidence(d, k) >= DOUBTFUL) return false
+  return true
+}
+
+/**
+ * How sure the recognizer was of cell `k` (in FEN order, a8..h8 first; confidences are kept in A1..H8 order).
+ * Without confidences (a position fixed from a game, or saved before they were kept), every square counts as sure.
+ */
+function squareConfidence(d: Diagram, k: number): number {
+  return d.confidences[(7 - Math.floor(k / 8)) * 8 + (k % 8)] ?? 1
 }
 
 function squaresApart(a: string, b: string): number {
