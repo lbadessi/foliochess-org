@@ -10,9 +10,18 @@ from browser import launch
 URL, CAP = sys.argv[1], sys.argv[2]
 cap = json.load(open(CAP, encoding='utf-8'))
 
-JS = r"""async ({ pages, diagrams }) => {
+JS = r"""async ({ pages, diagrams, ocr }) => {
   const { linkMoves } = await import('/src/epub/moves.ts')
   const ls = pages.map((h, i) => { const d = document.createElement('div'); d.className = 'textLayer'; d.dataset.page = String(i + 1); d.innerHTML = h; return d })
+  // Scanned pages, whose text is OCR.
+  for (const i of ocr || []) ls[i].dataset.ocr = '1'
+  // The diagrams placed again (as the reader does before linking), with the text layer's current rules.
+  const { placeDiagrams } = await import('/src/pdf/textlayer.ts')
+  // (The saved diagrams are every book's: this book's are those its pages show.)
+  const shown = new Set(ls.flatMap((l) => Array.from(l.querySelectorAll('.pdf-fig'), (f) => f.dataset.id)))
+  const book = new Set(diagrams.filter((d) => shown.has(d.id)).map((d) => d.bookHash))
+  diagrams = diagrams.filter((d) => book.has(d.bookHash))
+  ls.forEach((l, i) => placeDiagrams(l, diagrams.filter((d) => d.page === i + 1)))
   const links = new WeakMap()
   const st = linkMoves(ls, (fig) => diagrams.find((d) => d.id === fig.dataset.id), links)
   const text = ls.map((l) => {

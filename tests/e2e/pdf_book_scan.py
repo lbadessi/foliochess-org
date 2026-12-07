@@ -51,7 +51,9 @@ with sync_playwright() as p:
           const pages = (window.__layers || []).map((l) => { const c = l.cloneNode(true); unlinkMoves(c); return c.innerHTML })
           const diagrams = await new Promise((res) => { const r = indexedDB.open('chess-ebook-reader'); r.onsuccess = () => {
             const q = r.result.transaction('diagrams').objectStore('diagrams').getAll(); q.onsuccess = () => res(q.result) } })
-          return { pages, diagrams }
+          // The pages that are scans (their text is OCR: see src/chess/ocr.ts).
+          const ocr = (window.__layers || []).flatMap((l, i) => (l.dataset.ocr ? [i] : []))
+          return { pages, diagrams, ocr }
         }""")
         json.dump(cap, open(sys.argv[4], 'w', encoding='utf-8'), ensure_ascii=False)
     st['seconds'] = round(time.time() - t0)

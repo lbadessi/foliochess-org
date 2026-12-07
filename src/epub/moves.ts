@@ -25,6 +25,7 @@ import { Chess } from 'chess.js'
 import type { Diagram } from '../chess/types'
 import { toFen } from '../chess/position'
 import { playMove, type MoveFailure } from '../chess/san'
+import { candidateMoves, playReadings, repairOcrNotation, type Reading } from '../chess/ocr'
 
 export interface MoveLink {
   /** Position the line starts from (a game's start, or a diagram). */
@@ -77,6 +78,9 @@ export interface LinkStats {
   carry: MoveCarry
   /** This text went on with the game left open by the previous file (its label, "20...♘a5"), or with its last diagram. */
   continued: { from: 'game' | 'diagram'; label: string } | null
+  /** Moves linked from a scan's OCR'd notation: how many, and how many of those needed a reading other than the
+   *  OCR's own (an "S" read as an 8, a figurine read as another piece). */
+  ocr: { linked: number; corrected: number }
 }
 
 /** A line of play: the game, or a note branching off it. */
@@ -142,6 +146,9 @@ interface MoveTok {
   san: string
   styled: boolean
   block: Element | null
+  /** A scan's OCR'd notation: what it can be (see src/chess/ocr.ts), and the word as printed. */
+  readings?: Reading[]
+  printed?: string
 }
 interface Run {
   moves: MoveTok[]
@@ -250,12 +257,15 @@ export function linkMoves(
   let lastCell: Element | null = null
   const roots = Array.isArray(root) ? root : [root]
   const rootSet = new Set<Element>(roots)
+  // The parts of the text that come from a scan's OCR (a PDF page's layer marked so by its builder).
+  const ocrSpans: [number, number][] = []
   const blockOf = (n: Node) => {
     let e = n.parentElement
     for (; e && !rootSet.has(e); e = e.parentElement) if (BLOCK.test(e.localName)) return e
     return e
   }
   for (const r of roots) {
+    const ocrFrom = (r as HTMLElement).dataset?.ocr ? text.length : -1
     const walker = document.createTreeWalker(r, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
       acceptNode: (n) =>
         n instanceof Element && (n.classList.contains('epub-fig') || n.localName === 'br')
@@ -276,7 +286,8 @@ export function linkMoves(
         figs.push(n)
         continue
       }
-      if (n.parentElement?.closest('.epub-fig')) continue
+      // (Nor the text printed inside a board: see placeDiagrams.)
+      if (n.parentElement?.closest('.epub-fig, [data-board]')) continue
       const b = blockOf(n)
       if (b !== lastBlock) {
         text += '\n'
@@ -296,6 +307,34 @@ export function linkMoves(
       }
       for (const ch of n.textContent ?? '') text += FIGURINE[ch] ?? ch
     }
+    if (ocrFrom >= 0) ocrSpans.push([ocrFrom, text.length])
+  }
+
+  const nodeAt = (i: number) => {
+    let lo = 0
+    let hi = pieces.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (pieces[mid].start <= i) lo = mid
+      else hi = mid - 1
+    }
+    return pieces[lo]
+  }
+  const styledAt = (i: number) => {
+    const p = nodeAt(i)
+    return !!p?.node.parentElement?.closest('b, strong, td, th')
+  }
+
+  // A scan's notation, as its OCR misread it ("tlJc3", "'ifxd5", "1 1 .", "dS"): each word that can be read as a move
+  // is rewritten to its likeliest reading (same length), and keeps all its readings for the position to choose from.
+  const printed = text
+  const ocrReadings = new Map<number, Reading[]>()
+  const ocrStarts = new Map<number, number>()
+  for (const [a, b] of ocrSpans) {
+    const r = repairOcrNotation(text.slice(a, b), (i) => styledAt(a + i))
+    text = text.slice(0, a) + r.text + text.slice(b)
+    for (const [k, v] of r.readings) ocrReadings.set(a + k, v)
+    for (const [k, v] of r.starts) ocrStarts.set(a + k, a + v)
   }
 
   // Chess fonts that print pieces as symbols ("¤xe5†" in Quality Chess books), when a square follows.
@@ -319,20 +358,6 @@ export function linkMoves(
   // ...and both sides castling short as one word ("7 0-0-0-0 8 ♕c2"): read as "0-0 0-0".
   text = text.replace(/(?<![\w-])([0O])-\1-\1-\1(?![\w-])/g, (_, o: string) => `${o}-${o} ${o}-${o}`)
 
-  const nodeAt = (i: number) => {
-    let lo = 0
-    let hi = pieces.length - 1
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1
-      if (pieces[mid].start <= i) lo = mid
-      else hi = mid - 1
-    }
-    return pieces[lo]
-  }
-  const styledAt = (i: number) => {
-    const p = nodeAt(i)
-    return !!p?.node.parentElement?.closest('b, strong, td, th')
-  }
   const inTable = (t: MoveTok) => !!nodeAt(t.start)?.node.parentElement?.closest('td, th')
 
   // Diagrams numbered in the book (puzzle books), for solutions printed elsewhere.
@@ -389,7 +414,10 @@ export function linkMoves(
         ply = 0
       } else if (last && (ply !== last.ply + 1 || last.styled !== styled)) close()
       const r: Run = run ?? (run = { moves: [], block: here, floating })
-      r.moves.push({ start: i, end: i + m[2].length, ply: ply ?? 0, san: m[2].replace(' ', ''), styled, block: here, floating: r.floating })
+      const end = i + m[2].length
+      const readings = ocrReadings.get(end)
+      const start = readings ? (ocrStarts.get(i) ?? i) : i
+      r.moves.push({ start, end, ply: ply ?? 0, san: m[2].replace(' ', ''), styled, block: here, floating: r.floating, readings, printed: readings ? printed.slice(start, end) : undefined })
     } else if (m[3]) {
       const n = Number(m[3])
       if (n < 1) continue
@@ -424,7 +452,7 @@ export function linkMoves(
   close()
 
   // 3. Replay the runs.
-  const stats: LinkStats = { problems: [], fixes: [], moves: 0, games: 0, checkpoints: 0, matched: 0, carry: NO_CARRY, continued: null }
+  const stats: LinkStats = { problems: [], fixes: [], moves: 0, games: 0, checkpoints: 0, matched: 0, carry: NO_CARRY, continued: null, ocr: { linked: 0, corrected: 0 } }
   // The moves played on a game's main line (a "(D)" after one of them marks its diagram's position).
   const mainToks = new Set<MoveTok>()
   const wraps: { tok: MoveTok; link: MoveLink }[] = []
@@ -445,31 +473,57 @@ export function linkMoves(
   // that reason (for the problems report).
   let refused: { reason: MoveFailure; detail: string; fen: string } | null = null
   const failed = new Map<MoveTok, { reason: MoveFailure; detail: string; fen: string }>()
+  // Moves read from a scan's OCR, and whether the reading played was other than the OCR's own.
+  const reread = new Map<MoveTok, boolean>()
   /**
    * Plays one move; null if no legal move fits it. playMove matches the notation against the position's
    * legal moves, so a disambiguation like "Rad1" picks the rook it names. With `fuzzy`, a move the book got
    * slightly wrong (a typo like "Ne3" where only Nc3 is possible) is accepted when exactly one legal move is
-   * that close to it.
+   * that close to it. A move read from a scan's OCR is played from its readings: the one the position allows.
    */
-  const play = (chess: Chess, raw: string, fuzzy = false, explain = false): string | null => {
+  const play = (chess: Chess, t: MoveTok, fuzzy = false, explain = false): string | null => {
     // Only the main line's failures are reported (extend); probing (playable) needn't know why a move failed.
-    const r = playMove(chess, raw, { fuzzy, explain })
+    const r = t.readings ? playReadings(chess, t.readings, { fuzzy, explain }) : playMove(chess, t.san, { fuzzy, explain })
     if (!r.ok) {
       refused = { reason: r.reason, detail: r.detail, fen: chess.fen() }
       return null
     }
+    if (t.readings) reread.set(t, r.corrected)
     return r.san
   }
-  /** Plays a run's moves onto `line` from ply `from`; returns how many were legal. */
-  const extend = (line: Line, moves: MoveTok[], main: boolean) => {
+  /**
+   * A main-line move read from a scan that its position doesn't settle (two readings legal, or none of them): the
+   * moves printed after it decide. Of every move it can mean (any piece to its square, when its readings are all
+   * illegal), the one after which the next moves (at least two, up to six) all play is the book's; if no move or
+   * more than one does, nothing is played.
+   */
+  const recover = (chess: Chess, t: MoveTok, next: MoveTok[]): string | null => {
+    const seen = refused
+    const after = next.slice(0, 6)
+    if (!t.readings || after.length < 2) return null
+    const fits = candidateMoves(chess, t.readings, true).filter((c) => {
+      const g = new Chess(chess.fen())
+      g.move(c)
+      return playable(g.fen(), after) === after.length
+    })
+    refused = seen
+    if (fits.length !== 1) return null
+    const san = chess.move(fits[0]).san
+    reread.set(t, true)
+    return san
+  }
+  /** Plays a run's moves onto `line` from ply `from`; returns how many were legal. `ahead`: the main line's moves
+   *  printed after these (to read a scanned move by the moves that follow it). */
+  const extend = (line: Line, moves: MoveTok[], main: boolean, ahead: MoveTok[] = []) => {
     const at = moves[0].ply - line.basePly
     const chess = new Chess(line.fens[at])
     let n = 0
-    for (const t of moves) {
+    for (const [k, t] of moves.entries()) {
       // Typos are forgiven on the main line only: a note's base line is itself a guess, and a guessed correction on
       // top of it would link a move the book never meant ("17. ♘e6" in prose read as Ne3 on some other line).
       // Nor is a line's first move from a diagram ever a guess: the diagram itself might not be the position.
-      const san = play(chess, t.san, main && (line.sans.length > 0 || line.startFen === start), main)
+      let san = play(chess, t, main && (line.sans.length > 0 || line.startFen === start), main)
+      if (!san && main) san = recover(chess, t, [...moves.slice(k + 1), ...ahead])
       if (!san) {
         // The line stops here: the moves after this one are never played from a position that may be wrong.
         if (main && refused) failed.set(t, refused)
@@ -497,7 +551,7 @@ export function linkMoves(
     }
     let n = 0
     for (const t of moves.slice(0, limit)) {
-      if (!play(chess, t.san)) break
+      if (!play(chess, t)) break
       n++
     }
     return n
@@ -618,7 +672,7 @@ export function linkMoves(
       if (prev && prev.block === r.block && p >= prev.line.basePly && p <= prev.line.basePly + prev.line.sans.length) base = prev.line
       else if (p >= g.basePly && p < g.basePly + g.sans.length) {
         const own = g.sans[p - g.basePly]
-        if (play(new Chess(g.fens[p - g.basePly]), r.moves[0].san) === own && old.sans[p - old.basePly] !== own) base = g
+        if (play(new Chess(g.fens[p - g.basePly]), r.moves[0]) === own && old.sans[p - old.basePly] !== own) base = g
       }
       if (!base || playable(base.fens[p - base.basePly], r.moves) !== r.moves.length) {
         prev = null
@@ -711,8 +765,8 @@ export function linkMoves(
       const t = e.run.moves[0]
       const ok =
         t.ply === end
-          ? play(new Chess(g.fens[from.plies]), t.san, true) !== null
-          : t.ply >= g.basePly && t.ply < end && play(new Chess(g.fens[t.ply - g.basePly]), t.san) === g.sans[t.ply - g.basePly]
+          ? play(new Chess(g.fens[from.plies]), t, true) !== null
+          : t.ply >= g.basePly && t.ply < end && play(new Chess(g.fens[t.ply - g.basePly]), t) === g.sans[t.ply - g.basePly]
       if (ok) go = `${Math.floor(t.ply / 2) + 1}${t.ply % 2 ? '...' : '.'}${text.slice(t.start, t.end)}`
       break
     }
@@ -832,7 +886,7 @@ export function linkMoves(
       if (origin) {
         const seq = upcoming(ei, r)
         const g = game ?? ended!
-        const quoted = seq.every((t) => t.ply >= g.basePly && t.ply < g.basePly + g.sans.length && play(new Chess(g.fens[t.ply - g.basePly]), t.san) === g.sans[t.ply - g.basePly])
+        const quoted = seq.every((t) => t.ply >= g.basePly && t.ply < g.basePly + g.sans.length && play(new Chess(g.fens[t.ply - g.basePly]), t) === g.sans[t.ply - g.basePly])
         const n = playable(fenFor(origin.placement, side, p), seq)
         const other = Math.max(p === 0 ? playable(start, seq) : 0, freshDiagram && lastDiagram && lastDiagram !== origin ? playable(fenFor(lastDiagram.placement, side, p), seq) : 0)
         if (!quoted && n === seq.length && other < n) fragment = fromDiagram(origin, p, r.moves, false)
@@ -884,13 +938,13 @@ export function linkMoves(
       } else if (game && p < end) {
         // Earlier than where the game is: the text is quoting a past move, or this is a note in bold.
         const same = game.sans[p - game.basePly]
-        if (same && play(new Chess(game.fens[p - game.basePly]), r.moves[0].san) === same) {
+        if (same && play(new Chess(game.fens[p - game.basePly]), r.moves[0]) === same) {
           // A repeat of the game's own moves (after a diagram, say): link them to the game.
           const g: Line = game
           const k = r.moves.findIndex((t) => t.ply >= g.basePly + g.sans.length)
           for (const t of k < 0 ? r.moves : r.moves.slice(0, k)) {
             const idx = t.ply - g.basePly
-            if (g.sans[idx] && play(new Chess(g.fens[idx]), t.san) === g.sans[idx]) {
+            if (g.sans[idx] && play(new Chess(g.fens[idx]), t) === g.sans[idx]) {
               wraps.push({ tok: t, link: { startFen: g.startFen, sans: g.sans, ply: idx + 1, label: label(t, g.sans[idx]), main: true } })
             }
           }
@@ -911,7 +965,7 @@ export function linkMoves(
     // ("16...e5 was impossible because of" then a bold "17. Nxe5!"): it is tried as that note's continuation.
     let continuesNote = false
     if (mainRun && game) {
-      const n = extend(game, r.moves, true)
+      const n = extend(game, r.moves, true, upcoming(ei, r, 24).slice(r.moves.length))
       if (!n) {
         if (!game.sans.length) game = null // a fragment whose diagram doesn't fit the moves
         continuesNote = true
@@ -937,7 +991,7 @@ export function linkMoves(
             const sans: string[] = []
             const fens = [fixed.startFen]
             for (const t of from.toks) {
-              sans.push(play(chess, t.san, true)!)
+              sans.push(play(chess, t, true)!)
               fens.push(chess.fen())
             }
             for (const w of wraps) if (w.link.sans === game.sans) w.link.startFen = fixed.startFen
@@ -1033,13 +1087,14 @@ export function linkMoves(
     const t = r.moves.find((x) => !linked.has(x))
     if (!t) continue
     const f = failed.get(t)
+    const shown = t.printed ?? text.slice(t.start, t.end)
     const problem: MoveProblem = {
-      label: `${Math.floor(t.ply / 2) + 1}${t.ply % 2 ? '...' : '.'}${text.slice(t.start, t.end)}`,
-      token: text.slice(t.start, t.end),
+      label: `${Math.floor(t.ply / 2) + 1}${t.ply % 2 ? '...' : '.'}${shown}`,
+      token: shown,
       reason: f?.reason ?? 'no-position',
       detail: f?.detail ?? 'no game or diagram position found that these moves can be played from',
       fen: f?.fen,
-      context: text.slice(Math.max(0, t.start - 60), t.end + 60).replace(/\s+/g, ' ').trim(),
+      context: printed.slice(Math.max(0, t.start - 60), t.end + 60).replace(/\s+/g, ' ').trim(),
     }
     stats.problems.push(problem)
     bad.push({ tok: t, problem })
@@ -1059,12 +1114,18 @@ export function linkMoves(
       if (link) {
         span.className = link.main ? 'mv main' : 'mv'
         links.set(span, link)
+        // A move read from a scan: what the scan says, and what it was read as.
+        if (tok.printed) span.title = `${link.label.replace(/^[\d.]+/, '')}: read from the scan's "${tok.printed.trim()}"`
       } else if (problem) {
         span.className = 'mv-bad'
         span.title = `Not played (${problem.reason}): ${problem.detail}`
       }
     }
     if (link) stats.moves++
+    if (link && tok.readings) {
+      stats.ocr.linked++
+      if (reread.get(tok)) stats.ocr.corrected++
+    }
   }
   return stats
 }

@@ -4,6 +4,7 @@
 //
 // Positions are fractions of the page and font sizes are multiples of the page
 // width (the --pw CSS variable), so one layer fits every zoom level.
+import { OPS } from 'pdfjs-dist'
 import type { PDFPageProxy } from './pdf'
 import type { Diagram } from '../chess/types'
 
@@ -11,11 +12,15 @@ interface Item {
   str: string
   left: number
   top: number
+  /** The baseline: small marks set on a line (a scan's dots in a font of their own) share it. */
+  base: number
   h: number
   w: number
   scale: number
   eol: boolean
   family: string
+  /** The font it is set in, and its size: which text is a game's notation (see markNotation). */
+  font: string
   /** Characters set in a bold font, of all characters (bold game moves vs plain notes). */
   boldChars: number
   /** Characters that have a weight (not spaces, piece symbols or check marks). */
@@ -40,8 +45,8 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
   const vp = page.getViewport({ scale: 1 })
   const content = await page.getTextContent()
   // Loads the page's fonts, so their names are known.
-  await page.getOperatorList().catch(() => null)
-  const fonts = new Map<string, { bold: boolean; figurine: boolean }>()
+  const ops = await page.getOperatorList().catch(() => null)
+  const fonts = new Map<string, { bold: boolean; figurine: boolean; name: string }>()
   const fontOf = (fontName: string) => {
     let f = fonts.get(fontName)
     if (f === undefined) {
@@ -54,7 +59,7 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
       name = name.replace(/^[A-Z]{6}\+/, '')
       // Figurine and symbol fonts are often only cut in bold: they say nothing about the text's weight.
       const figurine = /fig|chess|merida|symbol|wingdings|dings/i.test(name)
-      f = { bold: BOLD.test(name) && !figurine, figurine }
+      f = { bold: BOLD.test(name) && !figurine, figurine, name }
       fonts.set(fontName, f)
     }
     return f
@@ -85,7 +90,7 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
     // text's own font, "BXc6" as BX then c6, "+ K" after a check): no weight of its own either.
     const letters = font.figurine && /^[\sKQRBNPX×x:+#†‡!?=-]+$/.test(str) ? 0 : str.replace(NEUTRAL, '').length
     const bold = font.bold ? letters : 0
-    items.push({ str, left: tx[4], top, h, w, scale: 1, eol: it.hasEOL, family, boldChars: bold, letters })
+    items.push({ str, left: tx[4], top, base: tx[5], h, w, scale: 1, eol: it.hasEOL, family, font: `${font.name || it.fontName}|${h.toFixed(1)}`, boldChars: bold, letters })
   }
   // A piece symbol or check sign has no weight of its own (chess fonts are often bold only):
   // it takes the weight of the text it touches, so "♘" in "♘f3" is as bold as "f3".
@@ -113,9 +118,10 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
   let lineLeft = 0
   let lastSpan: HTMLElement | null = null
   for (const it of items) {
-    const sameLine = prev && Math.abs(it.top - prev.top) < prev.h * 0.5 && it.left >= prev.left
+    const sameLine = prev && (Math.abs(it.top - prev.top) < prev.h * 0.5 || Math.abs(it.base - prev.base) < Math.max(it.h, prev.h) * 0.25) && it.left >= prev.left
     if (!sameLine) {
-      // A paragraph ends at a larger gap, an indent, a change of size, or a new column.
+      // A paragraph ends at a larger gap, an indent, a change of size, or a new column; or where a line is set in
+      // another font of another size (a game's moves between paragraphs of notes, in scans that name no font bold).
       const gap = prev ? it.top - prev.top : Infinity
       const newPar =
         !prev ||
@@ -123,7 +129,8 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
         gap < 0 ||
         it.left > lineLeft + it.h * 0.8 ||
         it.left < lineLeft - it.h * 3 ||
-        Math.abs(it.h - prev.h) > prev.h * 0.15
+        Math.abs(it.h - prev.h) > prev.h * 0.15 ||
+        (it.font !== prev.font && Math.abs(it.h - prev.h) > prev.h * 0.05)
       if (lastSpan && !/[\s-]$/.test(lastSpan.textContent ?? '')) lastSpan.textContent += ' '
       if (newPar || !par) {
         par = document.createElement('div')
@@ -137,6 +144,7 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
     const strong = it.boldChars * 2 > it.letters && it.boldChars > 0
     const span = document.createElement(strong ? 'b' : 'span')
     span.textContent = it.str + (it.eol && !/[\s-]$/.test(it.str) ? ' ' : '')
+    span.dataset.f = it.font
     span.style.left = `${(100 * it.left) / vp.width}%`
     span.style.top = `${(100 * it.top) / vp.height}%`
     span.style.fontSize = `calc(var(--pw) * ${(it.h / vp.width).toFixed(5)})`
@@ -148,7 +156,67 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
     prev = it
   }
   layer.dataset.page = String(page.pageNumber)
+  // A scanned page: its text is what an OCR engine read, figurines and all (see src/chess/ocr.ts).
+  if (ops && scanned(ops, vp.width, vp.height)) layer.dataset.ocr = '1'
   return layer
+}
+
+/**
+ * Whether the page is a scan: a picture drawn over most of it, with text on top (an OCR layer, or Acrobat's
+ * ClearScan text drawn in fonts traced from the scan). Follows the drawing's transforms to find each image's size.
+ */
+function scanned(ops: { fnArray: number[]; argsArray: unknown[] }, width: number, height: number): boolean {
+  type M = [number, number, number, number, number, number]
+  const mul = (a: M, b: M): M => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]]
+  let ctm: M = [1, 0, 0, 1, 0, 0]
+  const stack: M[] = []
+  for (let k = 0; k < ops.fnArray.length; k++) {
+    const fn = ops.fnArray[k]
+    if (fn === OPS.save) stack.push(ctm)
+    else if (fn === OPS.restore) ctm = stack.pop() ?? ctm
+    else if (fn === OPS.transform) ctm = mul(ctm, ops.argsArray[k] as M)
+    else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject) {
+      // An image fills the unit square of its transform.
+      if (Math.abs(ctm[0] * ctm[3]) >= width * height * 0.8) return true
+    }
+  }
+  return false
+}
+
+/** A word of a game's notation, as an OCR may have read it ("tt:Jf6", "'ifxd5", "0-0", "dS!?"). */
+const MOVE_WORD = /^(?:\d{1,3}\.+)?[^\sA-Za-z]{0,3}[A-Za-z:'.@<>[\]!]{0,4}x?[a-h][1-8SsB][!?+#,;.]*$|^[0oO]-[0oO]/
+const PROSE_WORD = /[A-Za-z]{3,}/
+
+/**
+ * Sets a book's game notation in bold, when the book names no font bold. The move finder reads bold as the game and
+ * plain text as notes; a scan's fonts (ClearScan's are named "Fd1037504") say nothing of weight, but the game is still
+ * set in its own font: the one whose words are nearly all moves, where the notes' font has moves among many words.
+ * Measured over the whole book, so that a page with little on it is judged like the rest.
+ */
+export function markNotation(layers: HTMLDivElement[]) {
+  if (layers.some((l) => l.querySelector('b'))) return
+  const count = new Map<string, { moves: number; words: number }>()
+  for (const l of layers) {
+    for (const s of l.querySelectorAll<HTMLElement>('span[data-f]')) {
+      const c = count.get(s.dataset.f!) ?? { moves: 0, words: 0 }
+      for (const w of (s.textContent ?? '').split(/\s+/)) {
+        if (MOVE_WORD.test(w)) c.moves++
+        else if (PROSE_WORD.test(w)) c.words++
+      }
+      count.set(s.dataset.f!, c)
+    }
+  }
+  const notation = new Set([...count].filter(([, c]) => c.moves >= 12 && c.moves >= (c.moves + c.words) * 0.6).map(([f]) => f))
+  if (!notation.size) return
+  for (const l of layers) {
+    for (const s of l.querySelectorAll<HTMLElement>('span[data-f]')) {
+      if (!notation.has(s.dataset.f!)) continue
+      const b = document.createElement('b')
+      for (const a of s.attributes) b.setAttribute(a.name, a.value)
+      b.append(...s.childNodes)
+      s.replaceWith(b)
+    }
+  }
 }
 
 /**
@@ -158,6 +226,15 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
  */
 export function placeDiagrams(layer: HTMLDivElement, diagrams: Diagram[]) {
   layer.querySelectorAll(':scope > .pdf-fig').forEach((x) => x.remove())
+  // Text printed inside a board is the board's (a scan's OCR reads the pieces and coordinates as "8 8 tb tb 8 �"):
+  // the move finder skips it.
+  for (const s of layer.querySelectorAll<HTMLElement>(':scope > div > *')) {
+    const x = parseFloat(s.style.left) / 100
+    const y = parseFloat(s.style.top) / 100
+    const inside = diagrams.some((d) => x > d.rect.x - 0.005 && x < d.rect.x + d.rect.w && y > d.rect.y - 0.005 && y < d.rect.y + d.rect.h - 0.005)
+    if (inside) s.dataset.board = '1'
+    else delete s.dataset.board
+  }
   for (const d of [...diagrams].sort((a, b) => a.rect.y - b.rect.y)) {
     const fig = document.createElement('i')
     fig.className = 'epub-fig pdf-fig'

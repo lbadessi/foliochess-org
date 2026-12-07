@@ -10,7 +10,7 @@ import { recognizeDiagram, warmUpRecognizer } from '../recognition/recognizer'
 import { VISION_LANES } from '../recognition/vision'
 import { settled, settleSide, sideFromCaption } from '../chess/position'
 import type { Diagram, NormRect } from '../chess/types'
-import { buildPageText, placeDiagrams } from './textlayer'
+import { buildPageText, markNotation, placeDiagrams } from './textlayer'
 import { centerMove, highlightMove, linkMoves, reportProblems, unlinkMoves, type MoveLink } from '../epub/moves'
 import { getBook, listDiagrams, putDiagram, deleteDiagram, updateBook, StorageFullError } from '../storage/db'
 
@@ -100,6 +100,8 @@ export function Reader({ bookHash, onExit }: Props) {
         // Show the pages near the start right away; the rest arrive together.
         if (++n === 6 || n === order.length) setLayers([...built])
       }
+      // The game's notation, where the book sets it in a font of its own that isn't named bold (a scan).
+      markNotation(built)
       layersRef.current = built
       ;(window as unknown as { __layers?: HTMLDivElement[] }).__layers = built
       setLayers(built)
