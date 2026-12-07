@@ -159,6 +159,33 @@ def errors(pg):
     check('...but "3. Nxd4" (empty d4) is never read as Nd4', pr and pr[0]['label'] == '3.Nxd4' and 'nothing to capture on d4' in pr[0]['detail'], pr)
 
 
+def later_game(pg):
+    print('Notes between two games: a note about the game printed next belongs to it, not to the one before')
+    a = '<p><b>1. e4 e5 2. Nf3 Nc6 3. Bb5 a6</b></p>'
+    b = '<p><b>1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7</b></p>'
+    qgd = ['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6']
+
+    def note(res):
+        return [(m['label'], m['sans']) for m in res['moves'] if m['para'] == 1]
+
+    want = [('3.Nc3', qgd[:5]), ('3...Nf6', qgd)]
+    # "3. Nc3 Nf6" can be played in the game before too (after 1. e4 e5 2. Nf3 Nc6), but it is the next game's moves.
+    res = link(pg, a + '<p>Our next game is a Queen\'s Gambit. The point of 3. Nc3 Nf6 is to keep the tension.</p>' + b)
+    check('an introduction quoting the next game\'s moves links to that game', note(res) == want, note(res))
+    check('...and the next game is still the main line', main_line(res)[-1] == '4...Be7', main_line(res))
+    res = link(pg, a.replace('</b>', '</b> 1-0') + '<p>Our next game is a Queen\'s Gambit. The point of 3. Nc3 Nf6 is to keep the tension.</p>' + b)
+    check('...also after a result in plain text', note(res) == want, note(res))
+    # A note after the game about its own moves stays with it, though the next game could play them too.
+    res = link(pg, '<p><b>1. d4 d5 2. c4 e6 3. Nc3 Nf6</b></p><p>Here 3. Nc3 Nf6 is the classical way.</p>'
+               '<p><b>1. d4 d5 2. c4 e6 3. Nc3 c5</b></p>')
+    got = [m['sans'] for m in res['moves'] if m['para'] == 1]
+    check('a note quoting the game just played stays with it', got == [qgd[:5], qgd], got)
+    # A variation on the game just played, which the next game doesn't play, stays with the game before.
+    res = link(pg, a + '<p>Instead 3. Bc4 Bc5 is the Italian.</p>' + '<p><b>1. e4 e5 2. Nf3 Nc6 3. d4 exd4</b></p>')
+    got = [m['sans'] for m in res['moves'] if m['para'] == 1]
+    check('a variation on the game before stays with it', got == [['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'], ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5']], got)
+
+
 def repairs(pg):
     print('Diagrams rewritten from a game')
     # A game from move 1, then its final position: the picture lacks Black's a6 pawn. Whether the game may rewrite the
@@ -200,6 +227,7 @@ with sync_playwright() as p:
     simple_chess(pg)
     notation(pg)
     errors(pg)
+    later_game(pg)
     repairs(pg)
     b.close()
 print(f'\n{len(failures)} failed' if failures else '\nall passed')

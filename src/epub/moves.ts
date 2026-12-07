@@ -530,8 +530,41 @@ export function linkMoves(
 
   // Moves that fit nowhere yet, and the game they will be tried on when it has been read.
   let orphans: Run[] = []
-  let waiting: { runs: Run[]; game: Line } | null = null
-  const retryOrphans = (w: { runs: Run[]; game: Line }) => {
+  // Notes placed on the game after its last main-line move, with the game they were placed on. Prose between two
+  // games may be about either: what it quotes of the next game is moved to that game once it has been read.
+  let gap: { run: Run; old: Line }[] = []
+  const gapLines = new Set<Line>()
+  type Waiting = { runs: Run[]; game: Line; gap: { run: Run; old: Line }[] }
+  let waiting: Waiting | null = null
+  /**
+   * Moves the notes between two games that repeat the second game's moves ("Our next game... the point of 3. Nc3")
+   * to it. A note goes only if its first move is the new game's move at that ply and not the old game's, and all of it
+   * plays there; a note in the same paragraph that went on from a moved one goes with it.
+   */
+  const moveQuotes = (w: Waiting) => {
+    let prev: { line: Line; block: Element | null } | null = null
+    for (const { run: r, old } of w.gap) {
+      const p = r.moves[0].ply
+      const g = w.game
+      let base: Line | null = null
+      if (prev && prev.block === r.block && p >= prev.line.basePly && p <= prev.line.basePly + prev.line.sans.length) base = prev.line
+      else if (p >= g.basePly && p < g.basePly + g.sans.length) {
+        const own = g.sans[p - g.basePly]
+        if (play(new Chess(g.fens[p - g.basePly]), r.moves[0].san) === own && old.sans[p - old.basePly] !== own) base = g
+      }
+      if (!base || playable(base.fens[p - base.basePly], r.moves) !== r.moves.length) {
+        prev = null
+        continue
+      }
+      const toks = new Set(r.moves)
+      for (let k = wraps.length - 1; k >= 0; k--) if (toks.has(wraps[k].tok)) wraps.splice(k, 1)
+      const line: Line = { startFen: base.startFen, basePly: base.basePly, sans: base.sans.slice(0, p - base.basePly), fens: base.fens.slice(0, p - base.basePly + 1) }
+      extend(line, r.moves, false)
+      prev = { line, block: r.block }
+    }
+  }
+  const retryOrphans = (w: Waiting) => {
+    moveQuotes(w)
     // "14…♘xe4 fails to 15. ♖xe4": a run in the same paragraph may go on from the one before.
     let prev: { line: Line; block: Element | null } | null = null
     for (const r of w.runs) {
@@ -679,8 +712,10 @@ export function linkMoves(
         stats.games++
         // Notes printed before this game (an editor's introduction) are tried on it once it is read.
         if (waiting) retryOrphans(waiting)
-        waiting = { runs: orphans, game }
+        waiting = { runs: orphans, game, gap }
         orphans = []
+        gap = []
+        gapLines.clear()
       } else if (!game && ended && p === ended.basePly + ended.sans.length && playable(ended.fens[ended.fens.length - 1], r.moves) === r.moves.length) {
         // After "1-0" the book plays on, showing how the game would have finished.
         game = ended
@@ -725,6 +760,8 @@ export function linkMoves(
       }
     }
     if (mainRun && game && !continuesNote) {
+      gap = []
+      gapLines.clear()
       lastLine = game
       prefer = null
       const n = game.basePly + game.sans.length - p
@@ -778,6 +815,10 @@ export function linkMoves(
       }
       if (extend(line, r.moves, false)) {
         notes.push({ line, block: r.block })
+        if (game && !r.floating && (base === game || gapLines.has(base))) {
+          gap.push({ run: r, old: game })
+          gapLines.add(line)
+        }
         lastLine = line
         placed = true
         break
