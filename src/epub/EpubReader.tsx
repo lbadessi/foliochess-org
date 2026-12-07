@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { openEpub, DrmError, type EpubBook } from './epub'
 import { readImage, type ImageRead } from './find'
-import { highlightMove, linkMoves, reportProblems, unlinkMoves, type MoveLink, type MoveProblem } from './moves'
+import { carries, highlightMove, linkMoves, reportProblems, unlinkMoves, type LinkStats, type MoveCarry, type MoveLink, type MoveProblem } from './moves'
 import { AnalysisPanel } from '../analysis/AnalysisPanel'
 import { PanelDivider } from '../PanelDivider'
 import { usePanelWidth } from '../usePanelWidth'
@@ -139,23 +139,31 @@ export function EpubReader({ bookHash, onExit }: Props) {
    * Finds the moves in every chapter again (after new diagrams give fragments a
    * start), the chapter in view first, yielding between chapters so the page
    * stays responsive. Diagrams the games show were misread get fixed.
+   *
+   * A file of the reading order goes on from where the one before it left off (linkMoves' carry): converters split a
+   * chapter into files anywhere, mid-game too. The chapter in view is linked first, with what the file before it
+   * handed on last time; afterwards every file whose predecessor now hands on something else is linked again, in
+   * reading order, so a game running over several files is one game.
    */
   const linkRun = useRef(0)
+  const carried = useRef(new Map<HTMLElement, MoveCarry>())
   async function relinkAll() {
     const run = ++linkRun.current
     const sections = sectionsRef.current
     const at = Math.max(0, sections.findIndex((s) => Number(s.dataset.chapter) === currentRef.current))
-    const order = [...sections.slice(at), ...sections.slice(0, at)]
-    const total = { moves: 0, games: 0, checkpoints: 0, matched: 0, fixed: 0, problems: [] as (MoveProblem & { chapter: string })[] }
-    for (const section of order) {
-      if (run !== linkRun.current) return
+    const order = [...sections.keys()].slice(at).concat([...sections.keys()].slice(0, at))
+    const total = { moves: 0, games: 0, checkpoints: 0, matched: 0, fixed: 0, continued: [] as string[], problems: [] as (MoveProblem & { chapter: string })[] }
+    const perFile = new Map<number, LinkStats>()
+    // The carry each file was linked with this time.
+    const linkedWith = new Map<number, MoveCarry | undefined>()
+    const linkOne = async (i: number) => {
+      const section = sections[i]
+      const from = i > 0 ? carried.current.get(sections[i - 1]) : undefined
       unlinkMoves(section)
-      const st = linkMoves(section, (fig) => diagramsRef.current.find((d) => d.img === (fig as HTMLElement).dataset.img), links.current)
-      total.moves += st.moves
-      total.games += st.games
-      total.checkpoints += st.checkpoints
-      total.matched += st.matched
-      total.problems.push(...st.problems.map((x) => ({ ...x, chapter: section.dataset.path ?? '' })))
+      const st = linkMoves(section, (fig) => diagramsRef.current.find((d) => d.img === (fig as HTMLElement).dataset.img), links.current, from)
+      linkedWith.set(i, from)
+      carried.current.set(section, st.carry)
+      perFile.set(i, st)
       for (const f of st.fixes) {
         const d = diagramsRef.current.find((x) => x.id === f.id)
         if (!d) continue
@@ -171,7 +179,27 @@ export function EpubReader({ bookHash, onExit }: Props) {
       }
       await new Promise((r) => setTimeout(r, 0))
     }
+    for (const i of order) {
+      if (run !== linkRun.current) return
+      await linkOne(i)
+    }
+    for (let i = 1; i < sections.length; i++) {
+      if (run !== linkRun.current) return
+      const now = carried.current.get(sections[i - 1])
+      const was = linkedWith.get(i)
+      if (now !== was && (carries(now) || carries(was))) await linkOne(i)
+    }
+    for (const [i, st] of [...perFile].sort((a, b) => a[0] - b[0])) {
+      const path = sections[i].dataset.path ?? ''
+      total.moves += st.moves
+      total.games += st.games
+      total.checkpoints += st.checkpoints
+      total.matched += st.matched
+      total.problems.push(...st.problems.map((x) => ({ ...x, chapter: path })))
+      if (st.continued) total.continued.push(`${path}: ${st.continued.from === 'game' ? 'the game goes on at' : 'from the diagram before it,'} ${st.continued.label}`)
+    }
     ;(window as unknown as { __moves?: typeof total }).__moves = total
+    if (total.continued.length) console.info(`Moves: ${total.continued.length} file(s) go on from the file before them\n${total.continued.join('\n')}`)
     reportProblems(total.problems)
   }
 

@@ -137,7 +137,7 @@ export function Reader({ bookHash, onExit }: Props) {
         setDiagrams((ds) => ds.map((x) => (x.id === d.id ? next : x)))
         fixed++
       }
-      ;(window as unknown as { __moves?: unknown }).__moves = { ...st, fixes: undefined, fixed, ms: Math.round(performance.now() - t0) }
+      ;(window as unknown as { __moves?: unknown }).__moves = { ...st, fixes: undefined, carry: undefined, fixed, ms: Math.round(performance.now() - t0) }
       reportProblems(st.problems)
     })
     return linking.current

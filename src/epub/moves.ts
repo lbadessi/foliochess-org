@@ -15,6 +15,12 @@
 // Each move is read against the position it stands in (src/chess/san.ts), and a game goes on only from a move
 // that was played: a main-line move that can't be played stops its line, is marked in the text and is reported
 // (LinkStats.problems) with the reason, instead of being dropped or played from a guessed position.
+//
+// A file of an EPUB's reading order is not a boundary between games: converters split long chapters into several
+// files wherever the size runs out ("part0009_split_000.html", "..._split_001.html"), often in the middle of a game and
+// often just before the diagram its text has announced with "(D)". So a chapter's reading leaves a MoveCarry (the
+// game still open at its end, the diagram just printed, a move number still waiting for its move), and the next file
+// in the reading order goes on from it when its own first main-line moves continue that game.
 import { Chess } from 'chess.js'
 import type { Diagram } from '../chess/types'
 import { toFen } from '../chess/position'
@@ -67,7 +73,41 @@ export interface LinkStats {
   /** Diagrams the main line reached, and how many of them matched the game. */
   checkpoints: number
   matched: number
+  /** Where the reading left off, for the next file of the reading order. */
+  carry: MoveCarry
+  /** This text went on with the game left open by the previous file (its label, "20...♘a5"), or with its last diagram. */
+  continued: { from: 'game' | 'diagram'; label: string } | null
 }
+
+/** A line of play: the game, or a note branching off it. */
+export interface Line {
+  startFen: string
+  basePly: number
+  sans: string[]
+  fens: string[] // fens[k] = position at ply basePly + k
+  /** A fragment from a diagram: its moves so far, for one more repair if a later move doesn't fit. */
+  from?: { diagram: Diagram; toks: MoveTok[]; retried: boolean }
+}
+
+/**
+ * Where a text's reading left off, handed to the next file of the book's reading order (see linkMoves). The game's
+ * `sans` array is shared with the links already made, so moves on both sides of a file boundary are one game on the
+ * board. Treat it as opaque.
+ */
+export interface MoveCarry {
+  /** The game still open at the end (no result printed since its last move), and its length there. */
+  game: Line | null
+  plies: number
+  /** The last diagram, when no main-line move has come after it yet. */
+  diagram: Diagram | null
+  /** A move number read with no move after it yet ("20" at the end of a file, "20 ..." before a diagram). */
+  pending: number | null
+  /** The game's ply a "(D)" mark stands at, when its diagram hasn't been printed yet. */
+  mark: number | null
+}
+const NO_CARRY: MoveCarry = { game: null, plies: 0, diagram: null, pending: null, mark: null }
+/** Whether a carry holds anything for the next file. */
+export const carries = (c: MoveCarry | undefined) => !!c && (!!c.game || !!c.diagram || c.pending !== null)
 
 const FIGURINE: Record<string, string> = {
   '♔': 'K', '♚': 'K', '♕': 'Q', '♛': 'Q', '♖': 'R', '♜': 'R', '♗': 'B', '♝': 'B', '♘': 'N', '♞': 'N', '♙': 'P', '♟': 'P',
@@ -109,7 +149,7 @@ interface Run {
   /** Moves printed without a number ("if ♗xe6 ♖xe6"): plies counted from 0 until placed. */
   floating?: boolean
 }
-type Event = { kind: 'run'; run: Run } | { kind: 'diagram'; el: Element; solution?: boolean } | { kind: 'result'; block: Element | null; styled: boolean } | { kind: 'open' } | { kind: 'close' } | { kind: 'block' }
+type Event = { kind: 'run'; run: Run } | { kind: 'diagram'; el: Element; solution?: boolean; mark?: MoveTok | number | null } | { kind: 'result'; block: Element | null; styled: boolean } | { kind: 'open' } | { kind: 'close' } | { kind: 'block' }
 
 /**
  * Highlights the move the board shows: the span(s) of `line` (a link's `sans`) at `ply`, or none for null or 0.
@@ -199,12 +239,15 @@ export function linkMoves(
   root: Element | Element[],
   diagramFor: (fig: Element) => Diagram | undefined,
   links: WeakMap<Element, MoveLink>,
+  /** Where the previous file of the reading order left off (its LinkStats.carry). */
+  from: MoveCarry = NO_CARRY,
 ): LinkStats {
   // 1. The chapter's text as one string, with a map back to the text nodes.
   let text = ''
   const pieces: { node: Text; start: number }[] = []
   const figs: Element[] = []
   let lastBlock: Element | null = null
+  let lastCell: Element | null = null
   const roots = Array.isArray(root) ? root : [root]
   const rootSet = new Set<Element>(roots)
   const blockOf = (n: Node) => {
@@ -238,6 +281,12 @@ export function linkMoves(
       if (b !== lastBlock) {
         text += '\n'
         lastBlock = b
+      }
+      // Table cells written with nothing between them ("<td>1</td><td>e4</td>") are apart, like a line break.
+      const cell = n.parentElement?.closest('td, th') ?? null
+      if (cell !== lastCell) {
+        if (!/\s$/.test(text)) text += ' '
+        lastCell = cell
       }
       pieces.push({ node: n as Text, start: text.length })
       // A footnote marker ("58 ♕f8+<sup>7</sup> ♔f6") is no move number: read as blank space.
@@ -282,6 +331,7 @@ export function linkMoves(
     const p = nodeAt(i)
     return !!p?.node.parentElement?.closest('b, strong, td, th')
   }
+  const inTable = (t: MoveTok) => !!nodeAt(t.start)?.node.parentElement?.closest('td, th')
 
   // Diagrams numbered in the book (puzzle books), for solutions printed elsewhere.
   const byNumber = new Map<string, Element>()
@@ -293,8 +343,12 @@ export function linkMoves(
   // 2. Tokens into runs of consecutive moves.
   const events: Event[] = []
   let run: Run | null = null
-  let pending: number | null = null
+  // A move number at the very end of the previous file still waits for its move.
+  let pending: number | null = from.pending
   let figIndex = 0
+  // "axb5 (D)": the diagram printed next shows the position after that move, wherever the picture is placed (books
+  // put it after the paragraph or table, a move or two later, or at the top of the next file).
+  let mark: MoveTok | number | null = from.mark
   const close = () => {
     if (run?.moves.length) events.push({ kind: 'run', run })
     run = null
@@ -350,11 +404,13 @@ export function linkMoves(
     } else if (m[5]) {
       if (pending !== null && pending % 2 === 0) pending++
     } else if (m[6]) {
+      // A picture between a move number and its move ("20 ... [diagram] ♘a5") doesn't cancel the number.
       close()
-      pending = null
-      events.push({ kind: 'diagram', el: figs[figIndex++] })
+      events.push({ kind: 'diagram', el: figs[figIndex++], mark })
+      mark = null
     } else if (m[7]) {
       // Annotations and punctuation keep the run going.
+      if (m[7] === '(D)') mark = (run as Run | null)?.moves.at(-1) ?? null
     } else {
       close()
       pending = null
@@ -366,16 +422,10 @@ export function linkMoves(
   close()
 
   // 3. Replay the runs.
-  const stats: LinkStats = { problems: [], fixes: [], moves: 0, games: 0, checkpoints: 0, matched: 0 }
+  const stats: LinkStats = { problems: [], fixes: [], moves: 0, games: 0, checkpoints: 0, matched: 0, carry: NO_CARRY, continued: null }
+  // The moves played on a game's main line (a "(D)" after one of them marks its diagram's position).
+  const mainToks = new Set<MoveTok>()
   const wraps: { tok: MoveTok; link: MoveLink }[] = []
-  interface Line {
-    startFen: string
-    basePly: number
-    sans: string[]
-    fens: string[] // fens[k] = position at ply basePly + k
-    /** A fragment from a diagram: its moves so far, for one more repair if a later move doesn't fit. */
-    from?: { diagram: Diagram; toks: MoveTok[]; retried: boolean }
-  }
   let game: Line | null = null
   let lastDiagram: Diagram | null = null
   // A diagram printed after the game's last move: a following run that doesn't continue the game may start a new fragment from it.
@@ -426,6 +476,7 @@ export function linkMoves(
       line.sans.length = t.ply - line.basePly + 1
       line.fens.length = line.sans.length + 1
       wraps.push({ tok: t, link: { startFen: line.startFen, sans: line.sans, ply: line.sans.length, label: label(t, san), main } })
+      if (main) mainToks.add(t)
       n++
     }
     return n
@@ -624,6 +675,48 @@ export function linkMoves(
     }
     return seq.slice(0, max)
   }
+  // Going on from the previous file of the reading order. Its open game is taken up when this text's first main-line
+  // moves continue it (the next move, or a repeat of its last ones), or when the result that ends it comes first; any
+  // diagram printed before them must be near the game's last positions (it is then a checkpoint, not a new start).
+  if (from.diagram) {
+    lastDiagram = from.diagram
+    freshDiagram = true
+  }
+  if (from.game) {
+    const g = from.game
+    // The game as it stood when that file ended (a relink of this file starts over from there).
+    g.sans.length = from.plies
+    g.fens.length = from.plies + 1
+    const end = g.basePly + from.plies
+    let go: string | null = null
+    for (const e of events) {
+      if (e.kind === 'diagram') {
+        const d = diagramFor(e.el)
+        if (e.solution || (d && !g.fens.slice(-3).some((f) => squaresApart(f.split(' ')[0], d.placement) <= 4))) break
+        continue
+      }
+      if (e.kind === 'result') {
+        if (e.styled || (!chapterStyled && mostlyMoves(e.block))) go = 'its result'
+        if (go) break
+        continue
+      }
+      if (e.kind !== 'run' || e.run.floating || !(styledRun(e.run) || (!chapterStyled && mostlyMoves(e.run.block)))) continue
+      const t = e.run.moves[0]
+      const ok =
+        t.ply === end
+          ? play(new Chess(g.fens[from.plies]), t.san, true) !== null
+          : t.ply >= g.basePly && t.ply < end && play(new Chess(g.fens[t.ply - g.basePly]), t.san) === g.sans[t.ply - g.basePly]
+      if (ok) go = `${Math.floor(t.ply / 2) + 1}${t.ply % 2 ? '...' : '.'}${text.slice(t.start, t.end)}`
+      break
+    }
+    if (go) {
+      // The same sans and fens: the moves linked in the previous file and those linked here are one game.
+      game = { ...g, from: undefined }
+      lastLine = game
+      stats.continued = { from: 'game', label: go }
+    }
+  }
+
   for (let ei = 0; ei < events.length; ei++) {
     const ev = events[ei]
     if (ev.kind === 'block') {
@@ -666,9 +759,12 @@ export function linkMoves(
       diagramMissed = false
       if (game) {
         stats.checkpoints++
-        const [now, turn] = game.fens[game.fens.length - 1].split(' ')
-        if (now === d.placement) stats.matched++
-        else if ((game.basePly === 0 ? game.sans.length >= 4 : game.sans.length >= 8) && turn === d.sideToMove && !d.corrected && squaresApart(now, d.placement) <= 4 && onlyDoubtfulSquares(d, now)) {
+        // The position the diagram stands at: after its "(D)" move if the game played it, else where the game is.
+        const markPly = typeof ev.mark === 'number' ? ev.mark : ev.mark && mainToks.has(ev.mark) ? ev.mark.ply : null
+        const k = markPly !== null && markPly + 1 - game.basePly >= 1 && markPly + 1 - game.basePly < game.fens.length ? markPly + 1 - game.basePly : game.fens.length - 1
+        const [now, turn] = game.fens[k].split(' ')
+        if (now === d.placement || game.fens[game.fens.length - 1].split(' ')[0] === d.placement) stats.matched++
+        else if ((game.basePly === 0 ? k >= 4 : k >= 8) && turn === d.sideToMove && !d.corrected && squaresApart(now, d.placement) <= 4 && onlyDoubtfulSquares(d, now)) {
           // A whole game replayed legally from move 1 (or a fragment that has gone on for eight plies from its
           // diagram) is more reliable than a picture's squares the recognizer was unsure of: those are misreads, and are fixed.
           stats.fixes.push({ id: d.id, placement: now, side: turn as 'w' | 'b' })
@@ -755,6 +851,10 @@ export function linkMoves(
           }
           if (k < 0) continue
           r.moves = r.moves.slice(k)
+        } else if (p === end - 2 && inTable(r.moves[0]) && playable(game.fens[game.fens.length - 1], r.moves) === r.moves.length) {
+          // The score's table numbers a move one too low ("21 ♘d4 ♕b6" then "21 ♖d2!" for 22): a variation is never
+          // set in the score's table, so this is the game's next move.
+          r.moves.forEach((t, j) => (t.ply = end + j))
         } else {
           mainRun = false
         }
@@ -777,7 +877,7 @@ export function linkMoves(
       gapLines.clear()
       lastLine = game
       prefer = null
-      const n = game.basePly + game.sans.length - p
+      const n = game.basePly + game.sans.length - r.moves[0].ply
       const from = game.from
       if (from && r.moves[0].ply === game.basePly + from.toks.length) {
         from.toks.push(...r.moves.slice(0, n))
@@ -861,6 +961,15 @@ export function linkMoves(
     if (!placed && !r.floating && !continuesNote) orphans.push(r)
   }
   if (waiting) retryOrphans(waiting)
+  if (!stats.continued && from.diagram && game?.from?.diagram === from.diagram && game.sans.length)
+    stats.continued = { from: 'diagram', label: wraps.find((w) => w.link.sans === game!.sans)?.link.label ?? '' }
+  stats.carry = {
+    game,
+    plies: game?.sans.length ?? 0,
+    diagram: freshDiagram ? lastDiagram : null,
+    pending,
+    mark: typeof mark === 'number' ? mark : mark && mainToks.has(mark) ? (mark as MoveTok).ply : null,
+  }
 
   // 4. Report the main-line moves that could not be played: the first of each run (the rest of the run, and the
   // game after it, wait on that one). A move is never dropped silently: it is listed with the reason and the

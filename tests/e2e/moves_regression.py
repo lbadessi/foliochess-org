@@ -266,10 +266,125 @@ def repairs(pg):
           and [p['label'] for p in res['stats']['problems']] == ['23.Ra8'], res['stats'])
 
 
+TAL_SANS = json.load(open(os.path.join(FIX, 'moves-tal-bronstein.json'), encoding='utf-8'))['sans']
+
+
+def tal_bronstein(pg):
+    print('Tal - Bronstein, Tbilisi 1959: the game runs over two files of the EPUB, the second opening with a diagram')
+    html = open(os.path.join(FIX, 'moves-tal-bronstein.html'), encoding='utf-8').read()
+    files = html.split('<!-- file -->')
+    ds = json.load(open(os.path.join(FIX, 'moves-tal-bronstein.json'), encoding='utf-8'))['diagrams']
+    res = link(pg, files, ds)
+    st = res['stats']
+    check('two files, read in order', len(files) == 2, len(files))
+    check('no main-line move left unplayed', st['problems'] == [], st['problems'])
+    moves = check_line(pg, res, 'the whole game', START, 0, TAL_SANS, {39: 'c6a5', 84: 'h6f4'})
+    na5 = [m for m in moves if m['label'] == '20...Na5']
+    check('20...Na5 is the first move of the second file, Black\'s 20th move of the game from move 1',
+          len(na5) == 1 and na5[0]['file'] == 1 and na5[0]['ply'] == 40 and na5[0]['start'].startswith(START), na5)
+    check('the first file holds the game up to 20.Rb1, the second the rest to 43.Bf4+',
+          [m['label'] for m in moves if m['file'] == 0][-1] == '20.Rb1' and [m['label'] for m in moves if m['file'] == 1][-1] == '43.Bf4+')
+    check('every move of either file opens one line of all 85 plies (1.e4 reaches 43.Bf4+, and back)',
+          all(m['lineLength'] == len(TAL_SANS) for m in moves), {m['lineLength'] for m in moves})
+    check('the second file goes on with the game at 20...Na5', st['continued'][1] and st['continued'][1]['label'] == '20...Na5', st['continued'])
+    check('the diagram at the top of the second file is a checkpoint that agrees (its "(D)" is after 19...axb5)',
+          st['checkpoints'] == 1 and st['matched'] == 1 and st['fixes'] == [], st)
+    check('one game, not a second one started from the diagram', st['games'] == 1, st['games'])
+    notes = [(m['label'], m['file']) for m in res['moves'] if not m.get('main')]
+    check('the notes at the top of the second file branch off the game: 20.b3 instead of 20.Rb1, 20...Nd4 after it',
+          ('20.b3', 1) in notes and ('20...Nd4', 1) in notes, notes[:12])
+    b3 = next(m for m in res['moves'] if m.get('label') == '20.b3')
+    check('...from the game\'s own position', b3['sans'] == TAL_SANS[:38] + ['b3'], b3['sans'][-3:])
+    one = link(pg, ''.join(files), ds)
+    check('as one file the game reads the same', main_line(one) == [m['label'] for m in moves] and one['stats']['problems'] == [], main_line(one)[-3:])
+
+
+def file_boundaries(pg):
+    print('A game going on in the next file of the reading order')
+    res = link(pg, ['<p><b>1. e4 e5 2. Nf3</b></p>', '<p><b>2... Nc6 3. Bb5 a6</b></p>'])
+    check_line(pg, res, 'White\'s move ends one file, Black\'s reply begins the next', START, 0, ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6'])
+    res = link(pg, ['<p><b>1. e4 e5 2. Nf3 Nc6 3.</b></p>', '<p><b>Bb5 a6</b></p>'])
+    check_line(pg, res, 'a move number at the end of one file, its move at the top of the next', START, 0, ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6'])
+    res = link(pg, ['<p><b>1. e4 e5</b></p>', '<p>A note: 2. f4 is the King\'s Gambit.</p><p><b>2. Nf3 Nc6</b></p>',
+                    '<p><b>3. Bb5 a6 4. Ba4</b></p>', '<p><b>4... Nf6 5. O-O Be7</b> 1-0</p>'])
+    sans = ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7']
+    moves = check_line(pg, res, 'a game over four files', START, 0, sans)
+    check('...one line: its first move reaches its last', moves and moves[0]['lineLength'] == len(sans) and res['stats']['games'] == 1, res['stats'])
+    note = [m['sans'] for m in res['moves'] if not m.get('main')]
+    check('...and a note in the second file branches off the game from the first', note == [['e4', 'e5', 'f4']], note)
+    # A finished game, or a new one, is never taken up by the next file.
+    res = link(pg, ['<p><b>1. e4 e5 2. Nf3 Nc6</b></p>', '<p>Chapter 2</p><p><b>1. d4 d5 2. c4 e6</b></p>'])
+    lines = {tuple(m['sans'][:1]) for m in res['moves'] if m.get('main')}
+    check('a game from move 1 in the next file is a new game', lines == {('e4',), ('d4',)} and res['stats']['games'] == 2
+          and not any(res['stats']['continued']), (lines, res['stats']['continued']))
+    # 3. Bc4 is legal in the open game and from the diagram: the picture, far from the game, says which.
+    res = link(pg, ['<p><b>1. e4 e5 2. Nf3 Nc6</b></p>', '<p class="image"><img src="far.png"/></p><p><b>3. Bc4 Kd7</b></p>'],
+               {'far.png': {'placement': '4k3/8/8/8/8/8/8/4KB2', 'source': 'caption'}})
+    frag = [m for m in res['moves'] if m.get('main') and m['file'] == 1]
+    check('a diagram far from the open game at the top of the next file starts its own fragment',
+          [m['label'] for m in frag] == ['3.Bc4', '3...Kd7'] and frag[0]['start'].startswith('4k3/8/8/8/8/8/8/4KB2 w') and not res['stats']['continued'][1],
+          (frag, res['stats']['continued']))
+
+
+def diagrams_in_a_game(pg):
+    print('Diagrams inside a game: checkpoints, never a new start')
+    after = {  # placements after each ply of 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4
+        'Nf3': 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R',
+        'Nc6': 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R',
+        'Bb5': 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R',
+    }
+    sans = ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4']
+
+    def d(name, side, **kw):
+        return {f'{name}.png': {'placement': after[name], 'side': side, 'source': 'caption', **kw}}
+
+    res = link(pg, '<p><b>1. e4 e5 2. Nf3 (D)</b></p><p class="image"><img src="Nf3.png"/></p><p><b>2... Nc6 3. Bb5 a6 4. Ba4</b></p>', d('Nf3', 'b'))
+    check_line(pg, res, 'a diagram between two moves', START, 0, sans)
+    check('...is a checkpoint that agrees', res['stats']['checkpoints'] == 1 and res['stats']['matched'] == 1, res['stats'])
+    res = link(pg, '<p><b>1. e4 e5 2. Nf3 Nc6 3.</b></p><p class="image"><img src="Nc6.png"/></p><p><b>Bb5 a6 4. Ba4</b></p>', d('Nc6', 'w'))
+    check_line(pg, res, 'a diagram between a move number and its move', START, 0, sans)
+    res = link(pg, '<p><b>1. e4 e5 2. Nf3</b></p><figure><img src="Nf3.png"/><figcaption>Black to play</figcaption></figure>'
+               '<p><b>2... Nc6 3. Bb5 a6 4. Ba4</b></p>', d('Nf3', 'b'))
+    check_line(pg, res, 'a diagram with a caption', START, 0, sans)
+    res = link(pg, ['<p><b>1. e4 e5 2. Nf3 Nc6 3. Bb5 (D)</b></p><p class="image"><img src="Bb5.png"/></p>', '<p><b>3... a6 4. Ba4</b></p>'], d('Bb5', 'b'))
+    check_line(pg, res, 'a diagram at the end of a file, the game going on in the next', START, 0, sans)
+    res = link(pg, ['<p class="image"><img src="frag.png"/></p>', '<p><b>30. Ra8+ Kh7 31. Kg2</b></p>'],
+               {'frag.png': {'placement': '6k1/8/8/8/8/8/8/R5K1', 'side': 'w', 'source': 'caption'}})
+    check('a diagram ending one file starts the fragment printed at the top of the next', main_line(res) == ['30.Ra8+', '30...Kh7', '31.Kg2']
+          and res['stats']['continued'][1] and res['stats']['continued'][1]['from'] == 'diagram', (main_line(res), res['stats']['continued']))
+    # Two diagrams, each printed a move or two after its "(D)" (after the table it is in, as many books place pictures).
+    html = ('<p><b>1. e4 e5 2. Nf3 (D) Nc6</b></p><p class="image"><img src="Nf3.png"/></p>'
+            '<p><b>3. Bb5 (D) a6 4. Ba4</b></p><p class="image"><img src="Bb5.png"/></p><p><b>4... Nf6</b></p>')
+    # The second picture's squares that differ from the position after 4. Ba4 (a7, a6, b5, a4) read as doubtful.
+    conf = [0.99] * 64
+    for k in (48, 40, 33, 24):
+        conf[k] = 0.4
+    res = link(pg, html, {**d('Nf3', 'b'), **d('Bb5', 'b', confidences=conf)})
+    check_line(pg, res, 'two diagrams in one game', START, 0, sans + ['Nf6'])
+    check('...both agree with the game at their "(D)" moves', res['stats']['checkpoints'] == 2 and res['stats']['matched'] == 2, res['stats'])
+    check('...and neither is rewritten to the position the game reached later', res['stats']['fixes'] == [], res['stats']['fixes'])
+
+
+def numbering(pg):
+    print('A move numbered one too low in the score\'s table (Tal - R. Byrne, Havana 1966: "21 ♘d4! 21 ... ♕b6 21 ♖d2!")')
+    row = lambda n, w, b='': f'<tr><td><b>{n}</b></td><td><b>{w}</b></td><td><b>{b}</b></td></tr>'
+    html = ('<table>' + row(1, 'e4', 'e5') + row(2, '♘f3', '♘c6') + '</table><p>A note.</p><table>' + row(3, '♗b5') + '</table>'
+            '<p>Another note.</p><table>' + row(3, '...', 'a6') + row(3, '♗a4', '♘f6') + '</table>')
+    res = link(pg, html)
+    check_line(pg, res, 'the game reads on', START, 0, ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6'])
+    res = link(pg, '<p><b>1. e4 e5 2. Nf3 Nc6 3. Bb5 a6</b></p><p><b>3. Bc4 Nf6</b></p>')
+    check('...but not outside a table: a bold "3. Bc4" there stays a variation', main_line(res)[-1] == '3...a6'
+          and [m['label'] for m in res['moves'] if not m.get('main')] == ['3.Bc4', '3...Nf6'], res['moves'][-2:])
+
+
 with sync_playwright() as p:
     b = launch(p)
     pg = b.new_page()
     pg.goto(URL)
+    tal_bronstein(pg)
+    file_boundaries(pg)
+    diagrams_in_a_game(pg)
+    numbering(pg)
     simple_chess(pg)
     notation(pg)
     errors(pg)
