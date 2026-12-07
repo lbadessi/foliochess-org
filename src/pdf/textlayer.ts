@@ -41,21 +41,23 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
   const content = await page.getTextContent()
   // Loads the page's fonts, so their names are known.
   await page.getOperatorList().catch(() => null)
-  const boldFont = new Map<string, boolean>()
-  const isBold = (fontName: string) => {
-    let b = boldFont.get(fontName)
-    if (b === undefined) {
+  const fonts = new Map<string, { bold: boolean; figurine: boolean }>()
+  const fontOf = (fontName: string) => {
+    let f = fonts.get(fontName)
+    if (f === undefined) {
       let name = ''
       try {
         name = (page.commonObjs.get(fontName) as { name?: string } | undefined)?.name ?? ''
       } catch {
         // not loaded: treat as regular
       }
+      name = name.replace(/^[A-Z]{6}\+/, '')
       // Figurine and symbol fonts are often only cut in bold: they say nothing about the text's weight.
-      b = BOLD.test(name.replace(/^[A-Z]{6}\+/, '')) && !/fig|chess|merida|symbol|wingdings|dings/i.test(name)
-      boldFont.set(fontName, b)
+      const figurine = /fig|chess|merida|symbol|wingdings|dings/i.test(name)
+      f = { bold: BOLD.test(name) && !figurine, figurine }
+      fonts.set(fontName, f)
     }
-    return b
+    return f
   }
   const items: Item[] = []
   for (const it of content.items) {
@@ -78,15 +80,19 @@ export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement>
     if (/^\s*\d{1,4}\s*$/.test(str) && (top < vp.height * 0.08 || top > vp.height * 0.9)) continue
     const w = it.width * Math.abs(a || d)
     const family = style?.fontFamily ?? 'sans-serif'
-    const letters = str.replace(NEUTRAL, '').length
-    const bold = isBold(it.fontName) ? letters : 0
+    const font = fontOf(it.fontName)
+    // A piece set in a figurine font is a letter there ("K" in LaTeX's skak fonts, "Ke5" printed as K then e5 in the
+    // text's own font, "BXc6" as BX then c6, "+ K" after a check): no weight of its own either.
+    const letters = font.figurine && /^[\sKQRBNPX×x:+#†‡!?=-]+$/.test(str) ? 0 : str.replace(NEUTRAL, '').length
+    const bold = font.bold ? letters : 0
     items.push({ str, left: tx[4], top, h, w, scale: 1, eol: it.hasEOL, family, boldChars: bold, letters })
   }
   // A piece symbol or check sign has no weight of its own (chess fonts are often bold only):
   // it takes the weight of the text it touches, so "♘" in "♘f3" is as bold as "f3".
   items.forEach((it, k) => {
     if (it.letters) return
-    const touching = (o: Item | undefined) => o && Math.abs(o.top - it.top) < it.h * 0.3 && Math.min(Math.abs(o.left - (it.left + it.w)), Math.abs(it.left - (o.left + o.w))) < it.h * 0.3
+    // (A figurine font's glyph sits on its own baseline, often a little lower than the text's.)
+    const touching = (o: Item | undefined) => o && Math.abs(o.top - it.top) < it.h * 0.5 && Math.min(Math.abs(o.left - (it.left + it.w)), Math.abs(it.left - (o.left + o.w))) < it.h * 0.3
     const next = items[k + 1]
     const prev = items[k - 1]
     const from = touching(next) && next!.letters ? next : touching(prev) && prev!.letters ? prev : undefined
@@ -157,14 +163,16 @@ export function placeDiagrams(layer: HTMLDivElement, diagrams: Diagram[]) {
     fig.className = 'epub-fig pdf-fig'
     fig.dataset.id = d.id
     const pars = Array.from(layer.children) as HTMLElement[]
-    const after = pars.find(
-      (p) =>
-        !p.classList.contains('pdf-fig') &&
-        Number(p.dataset.top) > d.rect.y + d.rect.h * 0.3 &&
-        Number(p.dataset.left) < d.rect.x + d.rect.w &&
-        // Text in another column to the left starts before the board does.
-        Number(p.dataset.left) > d.rect.x - 0.25,
-    )
+    const after = pars.find((p) => {
+      if (p.classList.contains('pdf-fig')) return false
+      const top = Number(p.dataset.top)
+      const left = Number(p.dataset.left)
+      // Below the board, in its column. (Text in another column to the left starts before the board does.)
+      if (top > d.rect.y + d.rect.h * 0.3 && left < d.rect.x + d.rect.w && left > d.rect.x - 0.25) return true
+      // Text set beside the board, from its top down (wrapped around it): it reads after the diagram, even when the
+      // PDF stores it before the board ("1. Ra7, Kg8" to the right of the position it starts from).
+      return left >= d.rect.x + d.rect.w - 0.01 && top >= d.rect.y - 0.02 && top < d.rect.y + d.rect.h * 0.5
+    })
     // Puzzle books number their diagrams ("43" beside the board's top-left corner);
     // solutions pages then refer to them by that number.
     const num = numberFor(layer, d.rect)

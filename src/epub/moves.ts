@@ -125,7 +125,7 @@ const TOKEN = new RegExp(
     '(1[-–]0|0[-–]1|½[-–]½|1\\/2[-–]1\\/2)', // 1 result
     '([KQRBNP]?[a-h][1-8][-x:][a-h][1-8](?:=?[QRBN])?|O-O(?:-O)?|0-0(?:-0)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[KQRBN]\\([a-h]?[1-8]?\\)x?[a-h][1-8]|P?[a-h](?:x[a-h])?[1-8](?:=?[QRBN]|\\/[QRBN]|\\([QRBN]\\))?|(?<=\\d\\s?(?:\\.{1,3}|…)\\s{0,2})[a-h] [1-8])(?![a-z0-9])', // 2 move ("13. a 4": a typo'd pawn move, only right after a number)
     '(?<![\\d.])(\\d{1,4})(?!\\d)\\s*(\\.\\s?\\.(?:\\s?\\.)?|…|\\.)?', // 3 number, 4 dots ("12..♗xf3" is Black's move too)
-    '(\\.\\.\\.|…)', // 5 black-to-move placeholder
+    '(\\.\\.\\.|…|(?<=\\d\\.?\\s{0,2})[-–—](?=\\s*,))', // 5 black-to-move placeholder ("12...", "12. -, ♔f8")
     `(${DIAGRAM})`, // 6 diagram
     '([+#!?=∓±⩲⩱∞²³µ÷–\\uF0FC]+|e\\.\\s?p\\.|\\(D\\)|\\(\\d{1,2}[.:]\\d{2}\\)|[.,;:])', // 7 marks, clock times like (1.59), punctuation: the run goes on
     '([A-Za-z\\u00C0-\\u024F]+|[()\\[\\]{}]|\\S)', // 8 anything else: prose ends a run
@@ -314,6 +314,8 @@ export function linkMoves(
   text = text.replace(/(?<![A-Za-zÀ-ɏ\d])[kqrn](?=[a-h]?[1-8]?x?[a-h][1-8](?![a-z0-9]))/g, (c) => c.toUpperCase())
   // ...and the letter t for an f after a capture or a piece ("gxt5").
   text = text.replace(/(?<=(?:[QRBN]|(?<![A-Za-z])[a-h]x|[QRBN]x))t(?=[1-8](?![a-z0-9]))/g, 'f')
+  // ...and a capture written with a capital X or a multiplication sign ("KXf7", "hXg6", "NfXg7", "Q×h7").
+  text = text.replace(/(?<=(?<![A-Za-zÀ-ɏ])(?:[KQRBN][a-h]?[1-8]?|[a-h]))[X×](?=[a-h][1-8](?![a-z0-9]))/g, 'x')
   // ...and both sides castling short as one word ("7 0-0-0-0 8 ♕c2"): read as "0-0 0-0".
   text = text.replace(/(?<![\w-])([0O])-\1-\1-\1(?![\w-])/g, (_, o: string) => `${o}-${o} ${o}-${o}`)
 
@@ -428,6 +430,8 @@ export function linkMoves(
   const wraps: { tok: MoveTok; link: MoveLink }[] = []
   let game: Line | null = null
   let lastDiagram: Diagram | null = null
+  // The boards printed since the last main-line move (lastDiagram is the one the moves after them go from).
+  let freshList: Diagram[] = []
   // A diagram printed after the game's last move: a following run that doesn't continue the game may start a new fragment from it.
   let freshDiagram = false
   // The next run is the solution to a numbered diagram: the main line, whatever its style.
@@ -649,6 +653,8 @@ export function linkMoves(
   // The line the last run was played on, and the lines open at each bracket.
   let lastLine: Line | null = null
   const stack: (Line | null)[] = []
+  // How many notes had been made when each open bracket opened.
+  const stackNotes: number[] = []
   let prefer: Line | null = null
   // The ply of the first main-line run after the last diagram: where the diagram's position stands in the game.
   let diagramPly: number | null = null
@@ -680,6 +686,7 @@ export function linkMoves(
   // diagram printed before them must be near the game's last positions (it is then a checkpoint, not a new start).
   if (from.diagram) {
     lastDiagram = from.diagram
+    freshList = [from.diagram]
     freshDiagram = true
   }
   if (from.game) {
@@ -721,20 +728,24 @@ export function linkMoves(
     const ev = events[ei]
     if (ev.kind === 'block') {
       stack.length = 0
+      stackNotes.length = 0
       continue
     }
     if (ev.kind === 'open') {
       stack.push(lastLine)
+      stackNotes.push(notes.length)
       continue
     }
     if (ev.kind === 'close') {
       prefer = stack.pop() ?? null
+      stackNotes.pop()
       continue
     }
     if (ev.kind === 'result') {
       // "1-0" inside a note about another game doesn't end this one.
       if (!ev.styled && (chapterStyled || !mostlyMoves(ev.block))) continue
       stack.length = 0
+      stackNotes.length = 0
       prefer = null
       ended = game
       game = null
@@ -752,11 +763,19 @@ export function linkMoves(
         notes = []
         solution = true
         stack.length = 0 // a bracket left open in the last solution doesn't carry over
+        stackNotes.length = 0
       }
-      lastDiagram = d
-      freshDiagram = true
-      diagramPly = null
-      diagramMissed = false
+      // A board that is no position (no king, two kings: a teaching board, or something taken for a board) is no start
+      // for the moves after it: the diagram before it stays the one they start from. (Inside a game it is still a
+      // checkpoint, where the game may show a misread king.)
+      if (isPosition(d)) {
+        if (!freshDiagram) freshList = []
+        freshList.push(d)
+        lastDiagram = d
+        freshDiagram = true
+        diagramPly = null
+        diagramMissed = false
+      }
       if (game) {
         stats.checkpoints++
         // The position the diagram stands at: after its "(D)" move if the game played it, else where the game is.
@@ -794,19 +813,45 @@ export function linkMoves(
     if (mainRun) {
       const end = game ? game.basePly + game.sans.length : -1
       let fragment: Line | null = null
+      const side = p % 2 ? 'b' : 'w'
+      // Boards printed one after another before these moves (the position, then another board or something taken
+      // for one): the moves go from the one they play from furthest; on a tie, from the last one printed.
+      if (freshDiagram && freshList.length > 1) {
+        const seq = upcoming(ei, r)
+        let most = -1
+        for (const fd of [...freshList].reverse()) {
+          const n = playable(fenFor(fd.placement, side, p), seq)
+          if (n > most) [most, lastDiagram] = [n, fd]
+        }
+      }
+      // An example that starts over from its first move without printing its board again ("Let us begin anew. 1 Ke2
+      // Kd8", "Going back to the original position, if 1 Kh1!") goes back to the diagram its game started from: when
+      // every move printed from here plays there, and neither the starting position nor a board just printed plays
+      // as far. A run that only repeats the game's own moves is the game, quoted.
+      const origin = p <= 1 && !(game && p === end) ? (game ?? ended)?.from?.diagram : undefined
+      if (origin) {
+        const seq = upcoming(ei, r)
+        const g = game ?? ended!
+        const quoted = seq.every((t) => t.ply >= g.basePly && t.ply < g.basePly + g.sans.length && play(new Chess(g.fens[t.ply - g.basePly]), t.san) === g.sans[t.ply - g.basePly])
+        const n = playable(fenFor(origin.placement, side, p), seq)
+        const other = Math.max(p === 0 ? playable(start, seq) : 0, freshDiagram && lastDiagram && lastDiagram !== origin ? playable(fenFor(lastDiagram.placement, side, p), seq) : 0)
+        if (!quoted && n === seq.length && other < n) fragment = fromDiagram(origin, p, r.moves, false)
+      }
       // "1." doesn't always mean the starting position: an example printed right after a diagram is numbered
       // from 1 too ("Diagram 42. 1. f3 Bg6 2. Re7"). Both are tried on the main line as printed from here, and the one
       // it plays from further wins. A game from move 1 that plays through from the start keeps the start; otherwise
       // a tie goes to the diagram just printed, so that a move neither allows is reported in the diagram's position.
+      // A few legal moves from the start are no game either ("1. g4 ... a5 2. a4, Kf6" under an endgame's diagram):
+      // the start must play eight plies to win over the diagram just printed.
       const d = lastDiagram
-      if (p === 0 && freshDiagram && d && d.placement !== start.split(' ')[0] && (d.sideToMove === 'w' || d.sideSource === 'default' || d.sideSource === 'check')) {
+      if (!fragment && p === 0 && freshDiagram && d && d.placement !== start.split(' ')[0] && (d.sideToMove === 'w' || d.sideSource === 'default' || d.sideSource === 'check')) {
         const seq = upcoming(ei, r)
         const fromStart = playable(start, seq)
         const fen = fenFor(d.placement, 'w', 0)
         const fromDiag = playable(fen, seq)
         // A diagram that plays none of the moves as read isn't repaired to fit them: the text may be about a position
         // other than the picture's ("now remove the pawn from e5: 1. Ke5"), and the picture is not to be rewritten.
-        if (fromStart < seq.length && fromDiag >= fromStart) fragment = fromDiagram(d, 0, r.moves, fromDiag > 0) ?? { startFen: fen, basePly: 0, sans: [], fens: [fen] }
+        if (fromStart < seq.length && (fromDiag >= fromStart || fromStart < 8)) fragment = fromDiagram(d, 0, r.moves, fromDiag > 0) ?? { startFen: fen, basePly: 0, sans: [], fens: [fen] }
       }
       if (fragment) {
         // A new game fragment, from the diagram just before it.
@@ -913,9 +958,16 @@ export function linkMoves(
     if (prefer && covers(prefer)) candidates.push(prefer)
     prefer = null
     if (floatBase && r.floating && covers(floatBase)) candidates.push(floatBase)
-    for (const nb of [...notes].reverse()) {
-      if (nb.block === r.block && p >= nb.line.basePly && p <= nb.line.basePly + nb.line.sans.length) candidates.push(nb.line)
+    // Notes in the same paragraph, the latest first. Inside brackets, those made inside them come first, then the line
+    // the bracket opened on ("4…Bg5 (However, after 5. g3 …)"), then the notes from before it.
+    const opened = stack[stack.length - 1]
+    const since = stack.length ? Math.min(stackNotes[stackNotes.length - 1], notes.length) : 0
+    const near = (from: number, to: number) => {
+      for (let k = to - 1; k >= from; k--) if (notes[k].block === r.block && covers(notes[k].line)) candidates.push(notes[k].line)
     }
+    near(since, notes.length)
+    if (opened && covers(opened)) candidates.push(opened)
+    near(0, since)
     if (continuesNote && lastLine && lastLine !== game && p === lastLine.basePly + lastLine.sans.length) candidates.push(lastLine)
     if (game && p >= game.basePly && p <= game.basePly + game.sans.length) candidates.push(game)
     let placed = false
@@ -957,8 +1009,9 @@ export function linkMoves(
       }
     }
     if (!placed && freshDiagram && mainCandidates[mainCandidates.length - 1] === r) diagramMissed = true
-    // (A main-line run that fits nowhere is reported below, not kept to be tried on the next game.)
-    if (!placed && !r.floating && !continuesNote) orphans.push(r)
+    // (A main-line run that fits nowhere is reported below, not kept to be tried on the next game; nor is a note in
+    // brackets, which is about the line it brackets.)
+    if (!placed && !r.floating && !continuesNote && mainCandidates.at(-1) !== r && !stack.length) orphans.push(r)
   }
   if (waiting) retryOrphans(waiting)
   if (!stats.continued && from.diagram && game?.from?.diagram === from.diagram && game.sans.length)
@@ -1070,6 +1123,16 @@ function lift(first: Node, last: Node): HTMLSpanElement | null {
     n = next
   }
   return span
+}
+
+/** Whether a diagram's reading is a position moves can be played from (one king each, no pawn on a back rank). */
+function isPosition(d: Diagram): boolean {
+  try {
+    new Chess(toFen(d.placement, d.sideToMove))
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** A paragraph that is nearly all moves is a game score even without bold. */

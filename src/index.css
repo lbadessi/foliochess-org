@@ -84,6 +84,8 @@ button.big { font-size: 1.1rem; padding: 12px 22px; }
 .textLayer .pdf-fig { display: none; }
 /* A move is one span, or a span around the pieces of text it is printed in (piece symbol, square). */
 .textLayer .mv, .textLayer .mv > * { cursor: pointer; border-radius: 2px; border-bottom: 2px dotted rgba(47,111,79,.6); }
+/* Above the diagrams' tap areas: one drawn over printed moves (a board found where there is none) must not hide them. */
+.textLayer > div > .mv, .textLayer > div > .mv > *, .textLayer > div > :has(.mv) { z-index: 1; }
 .textLayer .mv:hover, .textLayer .mv:hover > * { background: rgba(47,111,79,.15); }
 .textLayer .mv.current, .textLayer .mv.current > * { background: rgba(47,111,79,.3); border-bottom-color: transparent; }
 /* A span lifted around placed pieces has no box of its own: only its pieces are drawn. */

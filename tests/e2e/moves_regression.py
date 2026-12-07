@@ -377,6 +377,112 @@ def numbering(pg):
           and [m['label'] for m in res['moves'] if not m.get('main')] == ['3.Bc4', '3...Nf6'], res['moves'][-2:])
 
 
+def fundamentals(pg):
+    print('Chess Fundamentals (LaTeX skak PDF): "2. -, Kf8" for Black\'s move, "KXf7" captures, the game in bold and the notes plain')
+    b = lambda t: f'<b>{t}</b>'
+    # Example 1 (Rook and King against King), the moves in the reading order of the PDF's text layer.
+    html = ('<p>Example 1</p><p><img src="ex1.png"/></p><p>The principle is to drive the opposing King to the last line. '
+            + b('1. Ra7, Kg8 2. Kg2') + ' In this position the power of the Rook is shown by the first move, Ra7 which confines the King.</p><p>'
+            + b('2. -, Kf8, 3. Kf3') + ' The combined action of King and Rook is needed.</p><p>'
+            + b('3. -, Ke8, 4. Ke4, Kd8, 5. Kd5, Kc8, 6. Kd6') + ' Not Kc6, because then the black king will go back to Kd8.</p>'
+            '<p>If now the king moves back to Kd8 then Rh8 mates at once.</p><p>'
+            + b('6. Kd6, Kb8, 7. Rf7, Ka8, 8. Kc6, Kb8, 9. Kb6, Ka8, 10. Rf8#') + '</p>')
+    res = link(pg, html, {'ex1.png': {'placement': '7k/8/8/8/8/8/8/R6K'}})
+    # The book prints "6. Kd6" again before going on: that copy is the same move of the game.
+    again = [m for m in res['moves'] if m.get('main') and m['label'] == '6.Kd6']
+    check('example 1: the repeated "6. Kd6" is the same move of the game',len(again) == 2 and again[0]['fen'] == again[1]['fen'], again)
+    res['moves'] = [m for m in res['moves'] if m is not again[-1]] if len(again) == 2 else res['moves']
+    check_line(pg, res, 'example 1: "N. -, reply" is the reply','7k/8/8/8/8/8/8/R6K w', 0,
+               ['Ra7', 'Kg8', 'Kg2', 'Kf8', 'Kf3', 'Ke8', 'Ke4', 'Kd8', 'Kd5', 'Kc8', 'Kd6', 'Kb8', 'Rf7', 'Ka8', 'Kc6', 'Kb8', 'Kb6', 'Ka8', 'Rf8#'],
+               {0: 'a1a7', 18: 'f7f8'})
+    check('example 1: nothing reported', res['stats']['problems'] == [], res['stats']['problems'])
+    # Example 8 (page 31 of the book): a capture written with a capital X, and a note in plain text between two bold moves.
+    html = ('<p>Example 8</p><p><img src="ex8.png"/></p><p>White can win, however, by playing: ' + b('1. Ke4, Ke6')
+            + ' if Black however plays 1. -, g6, 2. Kd4, Ke6, 3. Kc5, Kf6 and White wins the Pawn. ' + b('2. f5+, Kf6, 3. Kf4, g6')
+            + ' (If this Pawn is kept back we arrive at Example 7.) ' + b('4. g5+, Kf7, 5. f6, Ke6, 6. Ke4, Kf7, 7. Ke5, Kf8')
+            + ' White cannot force the f Pawn through, but by giving it up he wins the other Pawn. Thus: '
+            + b('8. f7, KXf7, 9. Kd6, Kf8, 10. Ke6, Kg7, 11. Ke7, Kg8, 12. Kf6, Kh7, 13. Kf7, Kh8, 14. KXg6, Kg8')
+            + ' There is still some resistance. ' + b('15. Kh6, Kh8') + ' as against 15. -, Kh8, 16. g8+, Kh8 draws), '
+            + b('16. g6, Kg8, 17. g7, Kf7, 18. Kh7,') + ' and White queens the Pawn.</p>')
+    ex8 = '8/6p1/3k4/8/3K1PP1/8/8/8'
+    res = link(pg, html, {'ex8.png': {'placement': ex8}})
+    check_line(pg, res, 'example 8: "KXf7" and "KXg6" are captures', ex8 + ' w', 0,
+               ['Ke4', 'Ke6', 'f5+', 'Kf6', 'Kf4', 'g6', 'g5+', 'Kf7', 'f6', 'Ke6', 'Ke4', 'Kf7', 'Ke5', 'Kf8', 'f7', 'Kxf7', 'Kd6', 'Kf8',
+                'Ke6', 'Kg7', 'Ke7', 'Kg8', 'Kf6', 'Kh7', 'Kf7', 'Kh8', 'Kxg6', 'Kg8', 'Kh6', 'Kh8', 'g6', 'Kg8', 'g7', 'Kf7', 'Kh7'],
+               {15: 'f8f7', 26: 'f7g6'})
+    notes = [m['label'] for m in res['moves'] if not m.get('main') and not m.get('bad')]
+    check('example 8: the note "1. -, g6, 2. Kd4" branches off after 1.Ke4', notes[:3] == ['1...g6', '2.Kd4', '2...Ke6'], notes)
+    # Example 17 as this edition prints it ("2 Nc3" for Capablanca's 2 Nf3, so its "3 Nc3" can't be played), then the
+    # next example's game. The game moves of the first that can't be played are reported, and never linked to the second.
+    html = ('<p>Example 17</p><p>Suppose we begin:</p><p>' + b('1 e4 e5, 2 Nc3') + '</p><p>This is both an attacking and a developing move.</p>'
+            '<p>' + b('2 … Nc6') + '</p><p>This developing move defends the King\'s Pawn.</p><p>' + b('3 Nc3 Nf6') + '</p>'
+            '<p>These moves are of a purely developing nature.</p><p>' + b('4 Bb5') + '</p><p>It is advisable to combine development and attack.</p>'
+            '<p>' + b('4 … Bb4') + '</p><p>Black replies in the same manner.</p><p>' + b('5 O-O O-O') + '</p><p>' + b('6 d3 d6') + '</p>'
+            '<p>Example 18</p><p>' + b('1 e4 e5, 2 Nf3 d6, 3 d4 Nd7, 4 Bc4 c6, 5 O-O Be7') + '</p>')
+    res = link(pg, html)
+    last = max(m['para'] for m in res['moves'])  # the paragraph of example 18's game
+    first = [m['label'] for m in res['moves'] if m['para'] < last and not m.get('bad')]
+    check('example 17: its game is linked up to the misprint, and nothing after it', first == ['1.e4', '1...e5', '2.Nc3', '2...Nc6'], first)
+    labels = [p['label'] for p in res['stats']['problems']]
+    check('example 17: the unplayable moves are reported, the first of each run ("5 O-O O-O" and "6 d3 d6" are one)', labels == ['3.Nc3', '4.Bb5', '4...Bb4', '5.O-O'], labels)
+    second = [m for m in res['moves'] if m['para'] == last]
+    check('example 18: its game alone, all of it main line',
+          [m['label'] for m in second] == ['1.e4', '1...e5', '2.Nf3', '2...d6', '3.d4', '3...Nd7', '4.Bc4', '4...c6', '5.O-O', '5...Be7']
+          and all(m['main'] for m in second), [(m['label'], m['main']) for m in second])
+    # Example 6, and something taken for a second board just after it (no kings: not a position). The moves start from
+    # the real diagram, never from the starting position.
+    ex6 = '8/8/5k2/8/5K2/8/4P3/8'
+    html = ('<p>Example 6</p><p>In this position White wins.</p><p><img src="ex6.png"/></p><p><img src="bogus.png"/></p>'
+            '<p>The method to follow is to advance the King. Thus: ' + b('1. Ke4,, Ke6') + ' Black does not allow the King to advance.</p><p>'
+            + b('2. e3, Kf6, 3. Kd5, Ke7') + ' if Black had played 3. -, Kf5 then White would advance the Pawn. Thus: '
+            + b('4. Ke5, Kd7, 5. Kf6, Ke8') + ' Now the Pawn may be brought up. ' + b('6. e4, Kd7') + ' Therefore he must continue. '
+            + b('7. e5, Ke8') + ' Thus: ' + b('8. Ke6') + ' Moving the Pawn would make it a draw. ' + b('8. -, Kf8, 9. Kd7') + ' King moves.</p>')
+    res = link(pg, html, {'ex6.png': {'placement': ex6}, 'bogus.png': {'placement': '8/8/5q2/8/8/8/8/B1N1B3'}})
+    res['moves'] = [m for i, m in enumerate(res['moves']) if not (m.get('label') == '8.Ke6' and any(x.get('label') == '8.Ke6' for x in res['moves'][:i]))]
+    check_line(pg, res, 'example 6: from its diagram, not from a board with no kings after it', ex6 + ' w', 0,
+               ['Ke4', 'Ke6', 'e3', 'Kf6', 'Kd5', 'Ke7', 'Ke5', 'Kd7', 'Kf6', 'Ke8', 'e4', 'Kd7', 'e5', 'Ke8', 'Ke6', 'Kf8', 'Kd7'])
+    check('example 6: nothing reported', res['stats']['problems'] == [], res['stats']['problems'])
+    # Example 10 as this edition prints it: the diagram of example 9 again, so its moves ("1. g4", "1. -, a5 ... 2. a4")
+    # fit neither. They are reported in the diagram's position, never played from the starting position.
+    ex9 = '8/6pp/3k4/8/3K1PPP/8/8/8'
+    html = ('<p>Example 10</p><p><img src="ex10.png"/></p><p>In these cases act on the side where you are stronger. Thus we have: '
+            + b('1. g4') + ' It is advisable to advance the free Pawn. ' + b('1. -, a5') + ' Black advances on the other side.</p><p>'
+            'Either way wins. ' + b('2. a4, Kf6, 3. h4, Ke6.') + ' If 3. -, Kg6, then simple counting will show the rest. '
+            + b('4. g5, Kf7, 5. Kf5, Kg7, 6. h5, Kf7') + '</p>')
+    res = link(pg, html, {'ex10.png': {'placement': ex9}})
+    check('example 10: no move played from the starting position', not any(m.get('start', '').startswith('rnbqkbnr') for m in res['moves']),
+          [m['label'] for m in res['moves'] if m.get('start', '').startswith('rnbqkbnr')])
+    first = res['stats']['problems'][:1]
+    check('example 10: 1.g4 is reported, in the diagram\'s position', [(p['label'], p['reason'], (p.get('fen') or '').split(' ')[0]) for p in first]
+          == [('1.g4', 'illegal', ex9)], first)
+    # Example 27: after the first line, the book starts over ("Let us begin anew. 1 Ke2 Kd8") without printing the
+    # board again: the new line goes from the example's diagram, not from the starting position.
+    ex27 = '4k3/8/8/1p5p/1P5P/8/8/4K3'
+    html = ('<p>Example 27</p><p><img src="ex27.png"/></p><p>The proper way to begin is to move straight up. Thus:</p><p>'
+            + b('1 Ke2 Ke7, 2 Ke3 Ke6, 3 Ke4 Kf6') + '</p><p>White takes the latter course and plays:</p><p>' + b('4 Kf4 Kg6') + '</p>'
+            '<p>If 4…Ke6, 5 Kg5 will win.</p><p>' + b('5 Ke5 Kg7') + '</p><p>Black has other lines of defence. Let us begin anew.</p>'
+            '<p>' + b('1 Ke2 Kd8') + '</p><p>Now if 2.Kd3Kd7 or if 2.Ke3Ke7, and Black obtains the opposition. Therefore we have—</p>'
+            '<p>' + b('2 Kf3 Ke7') + '</p><p>It is White\'s turn to play a similar move, viz.:</p><p>' + b('3 Ke3') + '</p>'
+            '<p>The student would do well to practise this.</p>')
+    res = link(pg, html, {'ex27.png': {'placement': ex27}})
+    check('example 27: nothing reported', res['stats']['problems'] == [], res['stats']['problems'])
+    again = [m for m in res['moves'] if m['para'] >= 9 and m.get('main')]
+    check('example 27: "Let us begin anew. 1 Ke2 Kd8" goes from the diagram', [m['label'] for m in again] == ['1.Ke2', '1...Kd8', '2.Kf3', '2...Ke7', '3.Ke3']
+          and all(m['start'].split(' ')[0] == ex27 for m in again), [(m['label'], m['start']) for m in again])
+    # Example 56: the board, then something taken for a second board (a legal-looking reading of nothing) just before
+    # the moves. The moves go from the board they can be played from.
+    ex56 = '6k1/p4p1p/1p4p1/3r4/2r5/P1P4P/2R2PP1/2R1K3'
+    html = ('<p>Example 56</p><p><img src="ex56.png"/></p><p>In the above position I, with the Black pieces, played:</p>'
+            '<p><img src="ghost.png"/></p><p>' + b('1 … Re4+, 2 Re2 Ra4, 3 Ra2 h5') + '</p><p>The idea is to play …h6.</p><p>'
+            + b('4 Rd1 Rda5') + '</p><p>In order to force the Rook to Rook\'s square.</p><p>' + b('5 Rda1 h4, 6 Kd2 Kg7, 7 Kc2 Rg5') + '</p>'
+            '<p>' + b('8 Rg1') + '</p><p>A serious mistake. White should have played 8 Kb3 Raa5, 9 g3.</p><p>' + b('8 … Rf4') + '</p>'
+            '<p>Now the King cannot go to b3, because of …Rb5+.</p><p>' + b('9 Kd3 Rf3+, 10 Ke2') + '</p>')
+    res = link(pg, html, {'ex56.png': {'placement': ex56}, 'ghost.png': {'placement': '8/8/1BK3B1/2k1p1B1/8/QPQ5/8/8'}})
+    check_line(pg, res, 'example 56: from its board, not from the one read after it', ex56 + ' b', 1,
+               ['Re4+', 'Re2', 'Ra4', 'Ra2', 'h5', 'Rd1', 'Rda5', 'Rda1', 'h4', 'Kd2', 'Kg7', 'Kc2', 'Rg5', 'Rg1', 'Rf4', 'Kd3', 'Rf3+', 'Ke2'])
+    check('example 56: nothing reported', res['stats']['problems'] == [], res['stats']['problems'])
+
+
 with sync_playwright() as p:
     b = launch(p)
     pg = b.new_page()
@@ -385,6 +491,7 @@ with sync_playwright() as p:
     file_boundaries(pg)
     diagrams_in_a_game(pg)
     numbering(pg)
+    fundamentals(pg)
     simple_chess(pg)
     notation(pg)
     errors(pg)
