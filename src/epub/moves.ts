@@ -26,6 +26,7 @@ import type { Diagram } from '../chess/types'
 import { toFen } from '../chess/position'
 import { playMove, type MoveFailure } from '../chess/san'
 import { candidateMoves, playReadings, repairOcrNotation, type Reading } from '../chess/ocr'
+import { buildPgn } from '../chess/pgn'
 
 export interface MoveLink {
   /** Position the line starts from (a game's start, or a diagram). */
@@ -37,6 +38,9 @@ export interface MoveLink {
   /** "30...♖xf2" style label. */
   label: string
   main: boolean
+  /** The game this move belongs to: its own line for the game's moves, the game a note branches off for a note's
+   *  (a line of its own when it branches off none). What "Export game" exports, with gameOf. */
+  game: Line
 }
 
 /** A diagram whose picture disagrees with the game on a few squares: the game's position. */
@@ -91,6 +95,40 @@ export interface Line {
   fens: string[] // fens[k] = position at ply basePly + k
   /** A fragment from a diagram: its moves so far, for one more repair if a later move doesn't fit. */
   from?: { diagram: Diagram; toks: MoveTok[]; retried: boolean }
+  /** For a note: the game it branches off (through any notes it branches off). */
+  root?: Line
+}
+
+// A game's notes (the lines of its linked note moves) and its printed result, by the game's `sans` array: the one
+// identity a game keeps across the files of a book (see MoveCarry).
+const NOTES = new WeakMap<string[], Set<string[]>>()
+const RESULTS = new WeakMap<string[], string>()
+
+/** A game as the book gives it, for export: its moves, the lines of its notes (each a whole line from `startFen`,
+ *  sharing the game's moves up to where it branches off), and its result when one was printed. */
+export interface BookGame {
+  startFen: string
+  sans: string[]
+  notes: string[][]
+  result?: string
+}
+
+/** The whole game a linked move belongs to (main line, notes and result), never only the moves after it. */
+export function gameOf(link: MoveLink): BookGame {
+  const g = link.game
+  return { startFen: g.startFen, sans: g.sans.slice(), notes: [...(NOTES.get(g.sans) ?? [])].map((l) => l.slice()), result: RESULTS.get(g.sans) }
+}
+
+/** The game a linked move belongs to as PGN (its notes as variations), with its main line's length; null if it
+ *  can't be written (it always replays, being made of played moves). */
+export function gamePgn(link: MoveLink): { pgn: string; moves: number } | null {
+  const g = gameOf(link)
+  try {
+    const { pgn, moves } = buildPgn({ startFen: g.startFen, moves: g.sans, variations: g.notes, result: g.result })
+    return { pgn, moves }
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -156,7 +194,7 @@ interface Run {
   /** Moves printed without a number ("if ♗xe6 ♖xe6"): plies counted from 0 until placed. */
   floating?: boolean
 }
-type Event = { kind: 'run'; run: Run } | { kind: 'diagram'; el: Element; solution?: boolean; mark?: MoveTok | number | null } | { kind: 'result'; block: Element | null; styled: boolean } | { kind: 'open' } | { kind: 'close' } | { kind: 'block' }
+type Event = { kind: 'run'; run: Run } | { kind: 'diagram'; el: Element; solution?: boolean; mark?: MoveTok | number | null } | { kind: 'result'; block: Element | null; styled: boolean; text: string } | { kind: 'open' } | { kind: 'close' } | { kind: 'block' }
 
 /**
  * Highlights the move the board shows: the span(s) of `line` (a link's `sans`) at `ply`, or none for null or 0.
@@ -398,7 +436,7 @@ export function linkMoves(
       close()
       pending = null
       const at = nodeAt(i)
-      events.push({ kind: 'result', block: at ? blockOf(at.node) : null, styled: styledAt(i) })
+      events.push({ kind: 'result', block: at ? blockOf(at.node) : null, styled: styledAt(i), text: m[1] })
     } else if (m[2]) {
       const last: MoveTok | undefined = (run as Run | null)?.moves.at(-1)
       let ply: number | null = pending ?? (last ? last.ply + 1 : null)
@@ -542,7 +580,7 @@ export function linkMoves(
       line.fens[t.ply - line.basePly + 1] = chess.fen()
       line.sans.length = t.ply - line.basePly + 1
       line.fens.length = line.sans.length + 1
-      wraps.push({ tok: t, link: { startFen: line.startFen, sans: line.sans, ply: line.sans.length, label: label(t, san), main } })
+      wraps.push({ tok: t, link: { startFen: line.startFen, sans: line.sans, ply: line.sans.length, label: label(t, san), main, game: line.root ?? line } })
       if (main) mainToks.add(t)
       n++
     }
@@ -689,7 +727,7 @@ export function linkMoves(
       }
       const toks = new Set(r.moves)
       for (let k = wraps.length - 1; k >= 0; k--) if (toks.has(wraps[k].tok)) wraps.splice(k, 1)
-      const line: Line = { startFen: base.startFen, basePly: base.basePly, sans: base.sans.slice(0, p - base.basePly), fens: base.fens.slice(0, p - base.basePly + 1) }
+      const line: Line = { startFen: base.startFen, basePly: base.basePly, sans: base.sans.slice(0, p - base.basePly), fens: base.fens.slice(0, p - base.basePly + 1), root: base.root ?? base }
       extend(line, r.moves, false)
       prev = { line, block: r.block }
     }
@@ -703,7 +741,7 @@ export function linkMoves(
       const bases = prev && prev.block === r.block ? [prev.line, w.game] : [w.game]
       for (const g of bases) {
         if (p < g.basePly || p > g.basePly + g.sans.length) continue
-        const line: Line = { startFen: g.startFen, basePly: g.basePly, sans: g.sans.slice(0, p - g.basePly), fens: g.fens.slice(0, p - g.basePly + 1) }
+        const line: Line = { startFen: g.startFen, basePly: g.basePly, sans: g.sans.slice(0, p - g.basePly), fens: g.fens.slice(0, p - g.basePly + 1), root: g.root ?? g }
         if (extend(line, r.moves, false)) {
           prev = { line, block: r.block }
           break
@@ -810,6 +848,7 @@ export function linkMoves(
       stack.length = 0
       stackNotes.length = 0
       prefer = null
+      if (game) RESULTS.set(game.sans, ev.text.replace(/[–]/g, '-').replace(/^½-½$/, '1/2-1/2'))
       ended = game
       game = null
       lastDiagram = null
@@ -954,7 +993,7 @@ export function linkMoves(
           for (const t of k < 0 ? r.moves : r.moves.slice(0, k)) {
             const idx = t.ply - g.basePly
             if (g.sans[idx] && play(new Chess(g.fens[idx]), t) === g.sans[idx]) {
-              wraps.push({ tok: t, link: { startFen: g.startFen, sans: g.sans, ply: idx + 1, label: label(t, g.sans[idx]), main: true } })
+              wraps.push({ tok: t, link: { startFen: g.startFen, sans: g.sans, ply: idx + 1, label: label(t, g.sans[idx]), main: true, game: g } })
             }
           }
           if (k < 0) continue
@@ -1040,6 +1079,7 @@ export function linkMoves(
         basePly: base.basePly,
         sans: base.sans.slice(0, p - base.basePly),
         fens: base.fens.slice(0, p - base.basePly + 1),
+        root: base.root ?? base,
       }
       if (extend(line, r.moves, false)) {
         notes.push({ line, block: r.block })
@@ -1131,6 +1171,10 @@ export function linkMoves(
       }
     }
     if (link) stats.moves++
+    if (link && link.sans !== link.game.sans) {
+      const notes = NOTES.get(link.game.sans) ?? new Set<string[]>()
+      NOTES.set(link.game.sans, notes.add(link.sans))
+    }
     if (link && tok.readings) {
       stats.ocr.linked++
       if (reread.has(tok)) stats.ocr.corrected++

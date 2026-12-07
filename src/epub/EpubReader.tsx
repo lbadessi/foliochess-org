@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { openEpub, DrmError, type EpubBook } from './epub'
 import { readImage, type ImageRead } from './find'
-import { carries, highlightMove, linkMoves, reportProblems, unlinkMoves, type LinkStats, type MoveCarry, type MoveLink, type MoveProblem } from './moves'
+import { carries, gamePgn, highlightMove, linkMoves, reportProblems, unlinkMoves, type LinkStats, type MoveCarry, type MoveLink, type MoveProblem } from './moves'
 import { AnalysisPanel } from '../analysis/AnalysisPanel'
 import { PanelDivider } from '../PanelDivider'
 import { usePanelWidth } from '../usePanelWidth'
@@ -63,6 +63,8 @@ export function EpubReader({ bookHash, onExit }: Props) {
   // Moves in the text that can be played on the board.
   const links = useRef(new WeakMap<Element, MoveLink>())
   const [moveView, setMoveView] = useState<{ link: MoveLink; el: Element; n: number } | null>(null)
+  // The whole game the clicked move belongs to (read at each click: a book's games grow as its text is linked).
+  const moveGame = useMemo(() => (moveView ? gamePgn(moveView.link) : null), [moveView])
   useEffect(() => {
     diagramsRef.current = diagrams
   }, [diagrams])
@@ -592,6 +594,7 @@ export function EpubReader({ bookHash, onExit }: Props) {
               initialPly={moveView.link.ply}
               onPlyChange={(p) => highlightMove(textRef.current, links.current, moveView.link.sans, p)}
               subtitle={`${moveView.link.label} · ${moveView.link.main ? 'from the game' : 'from a note'}`}
+              game={moveGame}
               onClose={closePanel}
             />
           ) : d ? (

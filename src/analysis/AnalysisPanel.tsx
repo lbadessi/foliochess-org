@@ -11,6 +11,7 @@ import { setEngineOn, sharedEngine, useEngineOn } from './engineState'
 import { checkPosition, flipPlacement, getSquare, setSquare, toFen } from '../chess/position'
 import type { Orientation, Side } from '../chess/types'
 import { EvalBar } from './EvalBar'
+import { exportGameToLichess, lichessAnalysisUrl } from './lichess'
 import './analysis.css'
 
 export interface AnalysisPanelProps {
@@ -36,6 +37,9 @@ export interface AnalysisPanelProps {
   /** Told how many of `initialLine`'s moves are on the board while the board follows that line, or null once it
    *  leaves it (an own move, an edited position). Lets the book highlight the move that is shown. */
   onPlyChange?: (ply: number | null) => void
+  /** The whole game the shown moves belong to, as PGN, and how many moves its main line has: with more than one,
+   *  "Export game to Lichess" imports it there. */
+  game?: { pgn: string; moves: number } | null
 }
 
 import { misreadHref as buildMisreadHref } from '../feedback'
@@ -85,7 +89,8 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   const [ply, setPly] = useState(() => props.initialPly ?? 0) // how many of them are on the board
   const engineOn = useEngineOn() // the reader's choice for the whole app: off until they turn it on
   const [menu, setMenu] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<'FEN' | 'PGN' | null>(null)
+  const [exported, setExported] = useState<'busy' | { url: string; imported: boolean; opened: boolean } | null>(null)
   const [lines, setLines] = useState<EngineLine[]>([])
   const [depth, setDepth] = useState(0)
 
@@ -236,17 +241,25 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
     })
   }
 
-  const lichessUrl = `https://lichess.org/analysis/standard/${fen.replaceAll(' ', '_')}`
+  const lichessUrl = lichessAnalysisUrl(fen)
+  // Only a game of more than one move is worth exporting whole; one move stays a position, as a diagram does.
+  const bookGame = props.game && props.game.moves > 1 ? props.game : null
 
-  async function copyFen() {
+  async function copy(what: 'FEN' | 'PGN', text: string) {
     try {
-      await navigator.clipboard.writeText(fen)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
+      await navigator.clipboard.writeText(text)
+      setCopied(what)
+      setTimeout(() => setCopied(null), 1500)
     } catch {
       /* clipboard blocked: the FEN box below is selectable */
     }
     setMenu(false)
+  }
+
+  async function exportGame() {
+    if (!bookGame || exported === 'busy') return
+    setExported('busy')
+    setExported(await exportGameToLichess(bookGame.pgn))
   }
 
   const moveList = game || line.length ? numbered(new Chess(startFen), line) : []
@@ -311,7 +324,8 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
       {menu && mode === 'analyze' && (
         <div className="menu" role="menu">
           <a role="menuitem" href={lichessUrl} target="_blank" rel="noreferrer" onClick={() => setMenu(false)}>Open in Lichess ↗</a>
-          <button role="menuitem" onClick={copyFen}>Copy FEN</button>
+          <button role="menuitem" onClick={() => copy('FEN', fen)}>Copy FEN</button>
+          {bookGame && <button role="menuitem" onClick={() => copy('PGN', bookGame.pgn)}>Copy game PGN</button>}
           <button role="menuitem" onClick={() => { setMode('edit'); setMenu(false) }}>Edit position</button>
           {props.onSave && (
             <button role="menuitem" disabled={!dirty || !check.ok} onClick={() => props.onSave?.({ placement, sideToMove: side, orientation })}>
@@ -326,7 +340,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
           {props.onDelete && <button role="menuitem" className="danger" onClick={props.onDelete}>Remove diagram</button>}
         </div>
       )}
-      {copied && <div className="muted small">FEN copied.</div>}
+      {copied && <div className="muted small">{copied} copied.</div>}
 
       {!check.ok && (
         <div className="warn">
@@ -425,6 +439,20 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
               ))
             )}
           </div>
+
+          {bookGame && (
+            <div className="game-export">
+              <button className="primary" onClick={exportGame} disabled={exported === 'busy'}>
+                {exported === 'busy' ? 'Exporting…' : 'Export game to Lichess'}
+              </button>
+              {exported && exported !== 'busy' && (
+                <span className="muted small" role="status">
+                  {exported.imported ? 'On Lichess. ' : 'Lichess did not take it from here: its import form has the game filled in. '}
+                  <a href={exported.url} target="_blank" rel="noreferrer">{exported.opened ? 'Open again' : 'Open'} ↗</a>
+                </span>
+              )}
+            </div>
+          )}
 
           <div className="fen" title="FEN">
             <input readOnly value={fen} onFocus={(e) => e.currentTarget.select()} aria-label="FEN" />

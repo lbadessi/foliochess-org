@@ -11,7 +11,7 @@ import { VISION_LANES } from '../recognition/vision'
 import { settled, settleSide, sideFromCaption } from '../chess/position'
 import type { Diagram, NormRect } from '../chess/types'
 import { buildPageText, markNotation, placeDiagrams } from './textlayer'
-import { centerMove, highlightMove, linkMoves, reportProblems, unlinkMoves, type MoveLink } from '../epub/moves'
+import { centerMove, gamePgn, highlightMove, linkMoves, reportProblems, unlinkMoves, type MoveLink } from '../epub/moves'
 import { getBook, listDiagrams, putDiagram, deleteDiagram, updateBook, StorageFullError } from '../storage/db'
 
 interface Props {
@@ -50,6 +50,8 @@ export function Reader({ bookHash, onExit }: Props) {
   const layersRef = useRef<HTMLDivElement[]>([])
   const links = useRef(new WeakMap<Element, MoveLink>())
   const [moveView, setMoveView] = useState<{ link: MoveLink; n: number } | null>(null)
+  // The whole game the clicked move belongs to (read at each click: a book's games grow as its text is linked).
+  const moveGame = useMemo(() => (moveView ? gamePgn(moveView.link) : null), [moveView])
 
   // Load the book from IndexedDB.
   useEffect(() => {
@@ -572,6 +574,7 @@ export function Reader({ bookHash, onExit }: Props) {
                 }
               }}
               subtitle={`${moveView.link.label} · ${moveView.link.main ? 'from the game' : 'from a note'}`}
+              game={moveGame}
               onClose={closePanel}
             />
           ) : d ? (
