@@ -44,8 +44,6 @@ const GLYPH: Record<string, string> = {
   K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙',
   k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟',
 }
-// v2: the engine starts off until the reader turns it on (the old key defaulted to on).
-const ENGINE_KEY = 'analysis.engine.v2'
 
 /** react-chessboard piece codes ("wP", "bk") to FEN letters. */
 function fromPieceType(t: string): string {
@@ -84,7 +82,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   const [brush, setBrush] = useState<string | null>('P')
   const [line, setLine] = useState<string[]>(() => props.initialLine ?? []) // SAN moves played from the diagram position
   const [ply, setPly] = useState(() => props.initialPly ?? 0) // how many of them are on the board
-  const [engineOn, setEngineOn] = useState(() => localStorage.getItem(ENGINE_KEY) === 'on')
+  const [engineOn, setEngineOn] = useState(false) // off on every move and diagram opened: the engine is a spoiler until asked for
   const [menu, setMenu] = useState(false)
   const [copied, setCopied] = useState(false)
   const [lines, setLines] = useState<EngineLine[]>([])
@@ -109,24 +107,23 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   const fen = game?.fen() ?? startFen
   const lastMove = game?.history({ verbose: true }).at(-1)
 
-  useEffect(() => {
-    engineRef.current = new Engine(3)
-    return () => engineRef.current?.terminate()
-  }, [])
+  // The engine (and its download) starts only once the user turns it on.
+  useEffect(
+    () => () => {
+      engineRef.current?.terminate()
+      engineRef.current = null
+    },
+    [],
+  )
 
   useEffect(() => {
-    localStorage.setItem(ENGINE_KEY, engineOn ? 'on' : 'off')
-  }, [engineOn])
-
-  useEffect(() => {
-    const engine = engineRef.current
-    if (!engine) return
     setLines([])
     setDepth(0)
     if (!engineOn || mode !== 'analyze' || !game || game.isGameOver()) {
-      engine.stop()
+      engineRef.current?.stop()
       return
     }
+    const engine = (engineRef.current ??= new Engine(3))
     engine.analyze(fen, (l, d) => {
       setLines(l)
       setDepth(d)

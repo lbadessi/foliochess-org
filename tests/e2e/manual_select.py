@@ -23,7 +23,7 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: logs.append(f"pageerror: {e}"))
     page.goto(url)
     # Start with the analysis window closed so page geometry is stable while boxes are drawn.
-    page.evaluate("localStorage.setItem('reader.panel', 'off'); localStorage.setItem('analysis.engine.v2', 'on')")
+    page.evaluate("localStorage.setItem('reader.panel', 'off')")
     page.set_input_files("input[type=file]", pdf)
     page.wait_for_selector(".page canvas", timeout=20000)
     # Let the automatic first pass finish; boxes drawn below replace its finds.
@@ -66,6 +66,7 @@ with sync_playwright() as p:
     first = page.locator('.page[data-page="1"] .hitbox').nth(1)  # diagram 2 reads correctly
     first.scroll_into_view_if_needed()
     first.dblclick()
+    page.locator(".engine-head .switch").first.click()  # Stockfish starts off; turn it on
     page.wait_for_selector(".line .score", timeout=30000)
     page.wait_for_timeout(2500)
     print("engine:", page.locator(".engine-name").first.inner_text().replace(chr(10), " "), "|", page.locator(".line").first.inner_text())
