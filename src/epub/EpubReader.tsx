@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { openEpub, DrmError, type EpubBook } from './epub'
 import { readImage, type ImageRead } from './find'
-import { highlightMove, linkMoves, unlinkMoves, type MoveLink } from './moves'
+import { highlightMove, linkMoves, reportProblems, unlinkMoves, type MoveLink, type MoveProblem } from './moves'
 import { AnalysisPanel } from '../analysis/AnalysisPanel'
 import { PanelDivider } from '../PanelDivider'
 import { usePanelWidth } from '../usePanelWidth'
@@ -146,7 +146,7 @@ export function EpubReader({ bookHash, onExit }: Props) {
     const sections = sectionsRef.current
     const at = Math.max(0, sections.findIndex((s) => Number(s.dataset.chapter) === currentRef.current))
     const order = [...sections.slice(at), ...sections.slice(0, at)]
-    const total = { moves: 0, games: 0, checkpoints: 0, matched: 0, fixed: 0 }
+    const total = { moves: 0, games: 0, checkpoints: 0, matched: 0, fixed: 0, problems: [] as (MoveProblem & { chapter: string })[] }
     for (const section of order) {
       if (run !== linkRun.current) return
       unlinkMoves(section)
@@ -155,6 +155,7 @@ export function EpubReader({ bookHash, onExit }: Props) {
       total.games += st.games
       total.checkpoints += st.checkpoints
       total.matched += st.matched
+      total.problems.push(...st.problems.map((x) => ({ ...x, chapter: section.dataset.path ?? '' })))
       for (const f of st.fixes) {
         const d = diagramsRef.current.find((x) => x.id === f.id)
         if (!d) continue
@@ -171,6 +172,7 @@ export function EpubReader({ bookHash, onExit }: Props) {
       await new Promise((r) => setTimeout(r, 0))
     }
     ;(window as unknown as { __moves?: typeof total }).__moves = total
+    reportProblems(total.problems)
   }
 
   // Which chapter is being read: the one crossing the upper part of the view.

@@ -12,7 +12,8 @@
     "postinstall": "node scripts/copy-assets.mjs",
     "predev": "node scripts/copy-assets.mjs",
     "prebuild": "node scripts/copy-assets.mjs",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "test:unit": "node --test tests/unit/"
   },
   "dependencies": {
     "@scoriiu/fenshot": "^0.1.6",

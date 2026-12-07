@@ -11,9 +11,14 @@
 // variation just before it in the same paragraph). A game starts at "1" or, for
 // a fragment, from the diagram before it. Each diagram the game passes is a
 // checkpoint: the two positions should agree.
+//
+// Each move is read against the position it stands in (src/chess/san.ts), and a game goes on only from a move
+// that was played: a main-line move that can't be played stops its line, is marked in the text and is reported
+// (LinkStats.problems) with the reason, instead of being dropped or played from a guessed position.
 import { Chess } from 'chess.js'
 import type { Diagram } from '../chess/types'
 import { toFen } from '../chess/position'
+import { playMove, type MoveFailure } from '../chess/san'
 
 export interface MoveLink {
   /** Position the line starts from (a game's start, or a diagram). */
@@ -34,7 +39,28 @@ export interface DiagramFix {
   side: 'w' | 'b'
 }
 
+/**
+ * A move of a game's main line that could not be played. Reported instead of being dropped silently: the game stops
+ * there (the moves after it are not played from a position that may be wrong), and the reader says why.
+ */
+export interface MoveProblem {
+  /** "18.Rad1" as the book numbers it. */
+  label: string
+  /** The notation as read (piece figurines as letters). */
+  token: string
+  /** malformed: not readable as a move; illegal / ambiguous: what the position says about it;
+   *  no-position: the moves around it could not be tied to a game or a diagram. */
+  reason: MoveFailure | 'no-position'
+  detail: string
+  /** Position the move was tried in, when there was one. */
+  fen?: string
+  /** The paragraph's text around the move. */
+  context: string
+}
+
 export interface LinkStats {
+  /** Main-line moves that could not be played, with the reason. */
+  problems: MoveProblem[]
   fixes: DiagramFix[]
   moves: number
   games: number
@@ -57,11 +83,11 @@ const BLOCK = /^(p|div|li|h[1-6]|tr|table|blockquote|section|dd|dt|figure|figcap
 const TOKEN = new RegExp(
   [
     '(1[-–]0|0[-–]1|½[-–]½|1\\/2[-–]1\\/2)', // 1 result
-    '([KQRBNP]?[a-h][1-8][-x:][a-h][1-8](?:=?[QRBN])?|O-O(?:-O)?|0-0(?:-0)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|P?[a-h](?:x[a-h])?[1-8](?:=?[QRBN])?|(?<=\\d\\s?(?:\\.{1,3}|…)\\s{0,2})[a-h] [1-8])(?![a-z0-9])', // 2 move ("13. a 4": a typo'd pawn move, only right after a number)
+    '([KQRBNP]?[a-h][1-8][-x:][a-h][1-8](?:=?[QRBN])?|O-O(?:-O)?|0-0(?:-0)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[KQRBN]\\([a-h]?[1-8]?\\)x?[a-h][1-8]|P?[a-h](?:x[a-h])?[1-8](?:=?[QRBN]|\\/[QRBN]|\\([QRBN]\\))?|(?<=\\d\\s?(?:\\.{1,3}|…)\\s{0,2})[a-h] [1-8])(?![a-z0-9])', // 2 move ("13. a 4": a typo'd pawn move, only right after a number)
     '(?<![\\d.])(\\d{1,4})(?!\\d)\\s*(\\.\\s?\\.(?:\\s?\\.)?|…|\\.)?', // 3 number, 4 dots ("12..♗xf3" is Black's move too)
     '(\\.\\.\\.|…)', // 5 black-to-move placeholder
     `(${DIAGRAM})`, // 6 diagram
-    '([+#!?=∓±⩲⩱∞²³µ÷–\\uF0FC]+|\\(D\\)|\\(\\d{1,2}[.:]\\d{2}\\)|[.,;:])', // 7 marks, clock times like (1.59), punctuation: the run goes on
+    '([+#!?=∓±⩲⩱∞²³µ÷–\\uF0FC]+|e\\.\\s?p\\.|\\(D\\)|\\(\\d{1,2}[.:]\\d{2}\\)|[.,;:])', // 7 marks, clock times like (1.59), punctuation: the run goes on
     '([A-Za-z\\u00C0-\\u024F]+|[()\\[\\]{}]|\\S)', // 8 anything else: prose ends a run
   ].join('|'),
   'gu',
@@ -149,10 +175,18 @@ function drawnBox(el: HTMLElement): { top: number; height: number } | null {
   return top < bottom ? { top, height: bottom - top } : null
 }
 
+/** Lists the main-line moves that could not be played in the console, for whoever is checking a book. */
+export function reportProblems(problems: MoveProblem[]) {
+  if (!problems.length) return
+  console.groupCollapsed(`Moves: ${problems.length} main-line move(s) could not be played`)
+  for (const p of problems) console.info(`${p.label} (${p.reason}): ${p.detail}${p.fen ? ` | position ${p.fen}` : ''} | "${p.context}"`)
+  console.groupEnd()
+}
+
 /** Undoes linkMoves (before linking again). */
 export function unlinkMoves(root: Element | Element[]) {
   for (const r of Array.isArray(root) ? root : [root]) {
-    r.querySelectorAll('span.mv').forEach((s) => s.replaceWith(...Array.from(s.childNodes)))
+    r.querySelectorAll('span.mv, span.mv-bad').forEach((s) => s.replaceWith(...Array.from(s.childNodes)))
     r.normalize()
   }
 }
@@ -181,9 +215,18 @@ export function linkMoves(
   for (const r of roots) {
     const walker = document.createTreeWalker(r, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
       acceptNode: (n) =>
-        n instanceof Element && n.classList.contains('epub-fig') ? NodeFilter.FILTER_ACCEPT : n instanceof Element ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT,
+        n instanceof Element && (n.classList.contains('epub-fig') || n.localName === 'br')
+          ? NodeFilter.FILTER_ACCEPT
+          : n instanceof Element
+            ? NodeFilter.FILTER_SKIP
+            : NodeFilter.FILTER_ACCEPT,
     })
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      // A line break inside a paragraph separates what's on either side ("6. Bd3 Bxd3<br>7. Qxd3"), like a space.
+      if (n instanceof Element && n.localName === 'br') {
+        text += ' '
+        continue
+      }
       if (n instanceof Element) {
         // A picture (the text inside it, if any, is skipped below).
         text += `\n${DIAGRAM}\n`
@@ -206,6 +249,11 @@ export function linkMoves(
 
   // A common typo in converted books: the letter l for the digit 1 ("♕fl+", "♖xfl").
   text = text.replace(/([KQRBNx][a-h])l(?![a-z])/g, (_, a: string) => `${a}1`)
+  // ...and the letter O for a Q ("9. Oc2"): an O right before a square is never castling or a word.
+  // (Same length, so offsets into the text nodes still hold; the move still has to be legal to be linked.)
+  text = text.replace(/(?<![A-Za-zÀ-ɏ])O(?=x?[a-h][1-8](?![a-z0-9]))/g, 'Q')
+  // ...and a capital I for the digit 1 in a move number at the start of a line ("I. d4 d5 2. c4").
+  text = text.replace(/(?<=\n\s*)I(?=\.\s?(?:[KQRBN]?[a-h]x?[a-h]?[1-8]|O-O))/g, '1')
 
   const nodeAt = (i: number) => {
     let lo = 0
@@ -305,7 +353,7 @@ export function linkMoves(
   close()
 
   // 3. Replay the runs.
-  const stats: LinkStats = { fixes: [], moves: 0, games: 0, checkpoints: 0, matched: 0 }
+  const stats: LinkStats = { problems: [], fixes: [], moves: 0, games: 0, checkpoints: 0, matched: 0 }
   const wraps: { tok: MoveTok; link: MoveLink }[] = []
   interface Line {
     startFen: string
@@ -326,24 +374,24 @@ export function linkMoves(
   let notes: { line: Line; block: Element | null }[] = []
 
   const label = (t: MoveTok, san: string) => `${Math.floor(t.ply / 2) + 1}${t.ply % 2 ? '...' : '.'}${san}`
+  // Why the last move `play` refused was refused, and in which position; and for each move a line stopped at,
+  // that reason (for the problems report).
+  let refused: { reason: MoveFailure; detail: string; fen: string } | null = null
+  const failed = new Map<MoveTok, { reason: MoveFailure; detail: string; fen: string }>()
   /**
-   * Plays one move; null if it isn't legal. With `fuzzy`, a move the book got
-   * slightly wrong (a typo like "Ne3" where only Nc3 is possible, or a missing
-   * "x") is accepted when exactly one legal move is that close to it.
+   * Plays one move; null if no legal move fits it. playMove matches the notation against the position's
+   * legal moves, so a disambiguation like "Rad1" picks the rook it names. With `fuzzy`, a move the book got
+   * slightly wrong (a typo like "Ne3" where only Nc3 is possible) is accepted when exactly one legal move is
+   * that close to it.
    */
-  const play = (chess: Chess, raw: string, fuzzy = false): string | null => {
-    let s = raw.replace(/^P(?=[a-h])/, '').replace(/0/g, 'O').replace(/:/, 'x')
-    const long = s.match(/^([KQRBN]?)([a-h][1-8])[-x]([a-h][1-8])=?([QRBN])?$/)
-    try {
-      if (long) return chess.move({ from: long[2], to: long[3], promotion: long[4]?.toLowerCase() }).san
-      s = s.replace(/^([a-h]x?[a-h]?[1-8])([QRBN])$/, '$1=$2')
-      return chess.move(s).san
-    } catch {
-      if (!fuzzy || long) return null
+  const play = (chess: Chess, raw: string, fuzzy = false, explain = false): string | null => {
+    // Only the main line's failures are reported (extend); probing (playable) needn't know why a move failed.
+    const r = playMove(chess, raw, { fuzzy, explain })
+    if (!r.ok) {
+      refused = { reason: r.reason, detail: r.detail, fen: chess.fen() }
+      return null
     }
-    const want = s.replace(/[+#]/g, '')
-    const close = chess.moves().filter((m) => nearMiss(want, m.replace(/[+#]/g, '')))
-    return close.length === 1 ? chess.move(close[0]).san : null
+    return r.san
   }
   /** Plays a run's moves onto `line` from ply `from`; returns how many were legal. */
   const extend = (line: Line, moves: MoveTok[], main: boolean) => {
@@ -351,8 +399,15 @@ export function linkMoves(
     const chess = new Chess(line.fens[at])
     let n = 0
     for (const t of moves) {
-      const san = play(chess, t.san, true)
-      if (!san) break
+      // Typos are forgiven on the main line only: a note's base line is itself a guess, and a guessed correction on
+      // top of it would link a move the book never meant ("17. ♘e6" in prose read as Ne3 on some other line).
+      // Nor is a line's first move from a diagram ever a guess: the diagram itself might not be the position.
+      const san = play(chess, t.san, main && (line.sans.length > 0 || line.startFen === start), main)
+      if (!san) {
+        // The line stops here: the moves after this one are never played from a position that may be wrong.
+        if (main && refused) failed.set(t, refused)
+        break
+      }
       line.sans[t.ply - line.basePly] = san
       line.fens[t.ply - line.basePly + 1] = chess.fen()
       line.sans.length = t.ply - line.basePly + 1
@@ -446,10 +501,12 @@ export function linkMoves(
    * Gives unnumbered moves their plies: the game's next move, or an alternative to its
    * last one, when every move is legal there. A lone pawn move ("the pawn on e6") is
    * too likely to be a square named in prose, so a single move needs a piece or a capture.
+   * Returns the line they were placed on. A note from an earlier paragraph comes after the game.
    */
-  const placeFloating = (r: Run): boolean => {
-    if (r.moves.length === 1 && !/^[KQRBN]|x|^O-O|^0-0/.test(r.moves[0].san)) return false
-    for (const base of [lastLine, game]) {
+  const placeFloating = (r: Run): Line | null => {
+    if (r.moves.length === 1 && !/^[KQRBN]|x|^O-O|^0-0/.test(r.moves[0].san)) return null
+    const near = lastLine && (lastLine === game || notes.some((nb) => nb.line === lastLine && nb.block === r.block))
+    for (const base of near ? [lastLine, game] : [game, lastLine]) {
       if (!base) continue
       const end = base.basePly + base.sans.length
       for (const k of [end, end - 1]) {
@@ -458,11 +515,11 @@ export function linkMoves(
           r.moves.forEach((t, j) => (t.ply = k + j))
           // In the game's own style and at its next move, it is the game going on ("12. O-O K R O-O").
           if (base === game && k === end && r.moves.every((t) => t.styled)) r.floating = false
-          return true
+          return base
         }
       }
     }
-    return false
+    return null
   }
 
   // Moves that fit nowhere yet, and the game they will be tried on when it has been read.
@@ -490,7 +547,33 @@ export function linkMoves(
   let lastLine: Line | null = null
   const stack: (Line | null)[] = []
   let prefer: Line | null = null
-  for (const ev of events) {
+  // The ply of the first main-line run after the last diagram: where the diagram's position stands in the game.
+  let diagramPly: number | null = null
+  // A main-line run after the last diagram could not be played anywhere.
+  let diagramMissed = false
+  // A diagram can start a fragment only where the moves after it start (or one move later: books often repeat the
+  // move that led to the diagram). Starting further on would skip moves that were printed but couldn't be played,
+  // and silently go on from a position that isn't the book's.
+  const diagramFits = (p: number) => diagramPly === null || p === diagramPly || (!diagramMissed && p > diagramPly && p - diagramPly <= 2)
+  // Runs that were read as the main line (bold, a table, a paragraph of moves...): those left unplayed are reported.
+  const mainCandidates: Run[] = []
+  const styledRun = (r: Run) => r.moves.filter((t) => t.styled).length * 2 >= r.moves.length
+  /**
+   * The main line as printed from event `at` on: this run, then the runs in the same style that go on from it
+   * ply by ply, up to a diagram or a result. Used to decide where a game printed from "1." starts.
+   */
+  const upcoming = (at: number, first: Run, max = 16): MoveTok[] => {
+    const seq = [...first.moves]
+    for (let j = at + 1; j < events.length && seq.length < max; j++) {
+      const e = events[j]
+      if (e.kind === 'diagram' || e.kind === 'result') break
+      if (e.kind !== 'run' || e.run.floating || styledRun(e.run) !== styledRun(first)) continue
+      if (e.run.moves[0].ply === seq[seq.length - 1].ply + 1) seq.push(...e.run.moves)
+    }
+    return seq.slice(0, max)
+  }
+  for (let ei = 0; ei < events.length; ei++) {
+    const ev = events[ei]
     if (ev.kind === 'block') {
       stack.length = 0
       continue
@@ -527,6 +610,8 @@ export function linkMoves(
       }
       lastDiagram = d
       freshDiagram = true
+      diagramPly = null
+      diagramMissed = false
       if (game) {
         stats.checkpoints++
         const [now, turn] = game.fens[game.fens.length - 1].split(' ')
@@ -541,9 +626,10 @@ export function linkMoves(
       continue
     }
     const r = ev.run
-    if (r.floating && !placeFloating(r)) continue
+    const floatBase = r.floating ? placeFloating(r) : null
+    if (r.floating && !floatBase) continue
     const p = r.moves[0].ply
-    const styled = r.moves.filter((t) => t.styled).length * 2 >= r.moves.length
+    const styled = styledRun(r)
     // Without bold or tables anywhere in the chapter, a paragraph of nearly only moves is the game.
     const dense = !chapterStyled && mostlyMoves(r.block)
     // Without any styling (a PDF's text), the game goes on in prose: a run at the game's next move
@@ -554,9 +640,33 @@ export function linkMoves(
     let mainRun = (styled || dense || solution || resumes || startsGame) && !stack.length && !r.floating
     solution = false
     if (mainRun) {
+      mainCandidates.push(r)
+      if (diagramPly === null && freshDiagram) diagramPly = p
+    }
+    if (mainRun) {
       const end = game ? game.basePly + game.sans.length : -1
       let fragment: Line | null = null
-      if (p === 0) {
+      // "1." doesn't always mean the starting position: an example printed right after a diagram is numbered
+      // from 1 too ("Diagram 42. 1. f3 Bg6 2. Re7"). Both are tried on the main line as printed from here, and the one
+      // it plays from further wins. A game from move 1 that plays through from the start keeps the start; otherwise
+      // a tie goes to the diagram just printed, so that a move neither allows is reported in the diagram's position.
+      const d = lastDiagram
+      if (p === 0 && freshDiagram && d && d.placement !== start.split(' ')[0] && (d.sideToMove === 'w' || d.sideSource === 'default' || d.sideSource === 'check')) {
+        const seq = upcoming(ei, r)
+        const fromStart = playable(start, seq)
+        const fen = fenFor(d.placement, 'w', 0)
+        const fromDiag = playable(fen, seq)
+        // A diagram that plays none of the moves as read isn't repaired to fit them: the text may be about a position
+        // other than the picture's ("now remove the pawn from e5: 1. Ke5"), and the picture is not to be rewritten.
+        if (fromStart < seq.length && fromDiag >= fromStart) fragment = fromDiagram(d, 0, r.moves, fromDiag > 0) ?? { startFen: fen, basePly: 0, sans: [], fens: [fen] }
+      }
+      if (fragment) {
+        // A new game fragment, from the diagram just before it.
+        game = fragment
+        ended = null
+        notes = []
+        stats.games++
+      } else if (p === 0) {
         game = { startFen: start, basePly: 0, sans: [], fens: [start] }
         ended = null
         notes = []
@@ -571,7 +681,7 @@ export function linkMoves(
         ended = null
       } else if (game && p === end) {
         // The game goes on.
-      } else if (freshDiagram && lastDiagram && (fragment = fromDiagram(lastDiagram, p, r.moves))) {
+      } else if (freshDiagram && lastDiagram && diagramFits(p) && (fragment = fromDiagram(lastDiagram, p, r.moves))) {
         // A new game fragment, from the diagram just before it.
         game = fragment
         notes = []
@@ -598,10 +708,20 @@ export function linkMoves(
         mainRun = false
       }
     }
+    // A run in the game's style that doesn't fit the game at all may go on from the note just before it
+    // ("16...e5 was impossible because of" then a bold "17. Nxe5!"): it is tried as that note's continuation.
+    let continuesNote = false
     if (mainRun && game) {
+      const n = extend(game, r.moves, true)
+      if (!n) {
+        if (!game.sans.length) game = null // a fragment whose diagram doesn't fit the moves
+        continuesNote = true
+      }
+    }
+    if (mainRun && game && !continuesNote) {
       lastLine = game
       prefer = null
-      const n = extend(game, r.moves, true)
+      const n = game.basePly + game.sans.length - p
       const from = game.from
       if (from && r.moves[0].ply === game.basePly + from.toks.length) {
         from.toks.push(...r.moves.slice(0, n))
@@ -628,8 +748,7 @@ export function linkMoves(
           }
         }
       }
-      if (n) freshDiagram = false
-      else if (!game.sans.length) game = null // a fragment whose diagram doesn't fit the moves
+      freshDiagram = false
       continue
     }
     // A variation: continue a note in the same paragraph, or branch off the game.
@@ -637,9 +756,11 @@ export function linkMoves(
     const covers = (l: Line) => p >= l.basePly && p <= l.basePly + l.sans.length
     if (prefer && covers(prefer)) candidates.push(prefer)
     prefer = null
+    if (floatBase && r.floating && covers(floatBase)) candidates.push(floatBase)
     for (const nb of [...notes].reverse()) {
       if (nb.block === r.block && p >= nb.line.basePly && p <= nb.line.basePly + nb.line.sans.length) candidates.push(nb.line)
     }
+    if (continuesNote && lastLine && lastLine !== game && p === lastLine.basePly + lastLine.sans.length) candidates.push(lastLine)
     if (game && p >= game.basePly && p <= game.basePly + game.sans.length) candidates.push(game)
     let placed = false
     for (const base of candidates) {
@@ -657,7 +778,7 @@ export function linkMoves(
       }
     }
     // Moves in prose right after a diagram ("Solution: 35.♖d8#"): played from the diagram as it was read.
-    if (!placed && freshDiagram && lastDiagram && !stack.length) {
+    if (!placed && freshDiagram && lastDiagram && !stack.length && diagramFits(p)) {
       const line = fromDiagram(lastDiagram, p, r.moves, false)
       if (line && extend(line, r.moves, false)) {
         notes.push({ line, block: r.block })
@@ -665,24 +786,63 @@ export function linkMoves(
         placed = true
       }
     }
-    if (!placed && !r.floating) orphans.push(r)
+    // A "1." game in plain text, inside a chapter whose games are set in bold: played from the starting position
+    // as a note when it fits nowhere else and plays from there ("1. d4 d5 2. c4 e6 3. cxd5 exd5...").
+    if (!placed && p === 0 && !r.floating && !stack.length && r.moves.length >= 4 && playable(start, r.moves, 4) === 4) {
+      const line: Line = { startFen: start, basePly: 0, sans: [], fens: [start] }
+      if (extend(line, r.moves, false)) {
+        notes.push({ line, block: r.block })
+        lastLine = line
+        placed = true
+      }
+    }
+    if (!placed && freshDiagram && mainCandidates[mainCandidates.length - 1] === r) diagramMissed = true
+    // (A main-line run that fits nowhere is reported below, not kept to be tried on the next game.)
+    if (!placed && !r.floating && !continuesNote) orphans.push(r)
   }
   if (waiting) retryOrphans(waiting)
 
-  // 4. Wrap the linked moves, last first so earlier offsets stay valid.
+  // 4. Report the main-line moves that could not be played: the first of each run (the rest of the run, and the
+  // game after it, wait on that one). A move is never dropped silently: it is listed with the reason and the
+  // position, and marked in the text.
+  const linked = new Set(wraps.map((w) => w.tok))
+  const bad: { tok: MoveTok; problem: MoveProblem }[] = []
+  for (const r of mainCandidates) {
+    const t = r.moves.find((x) => !linked.has(x))
+    if (!t) continue
+    const f = failed.get(t)
+    const problem: MoveProblem = {
+      label: `${Math.floor(t.ply / 2) + 1}${t.ply % 2 ? '...' : '.'}${text.slice(t.start, t.end)}`,
+      token: text.slice(t.start, t.end),
+      reason: f?.reason ?? 'no-position',
+      detail: f?.detail ?? 'no game or diagram position found that these moves can be played from',
+      fen: f?.fen,
+      context: text.slice(Math.max(0, t.start - 60), t.end + 60).replace(/\s+/g, ' ').trim(),
+    }
+    stats.problems.push(problem)
+    bad.push({ tok: t, problem })
+  }
+
+  // 5. Wrap the linked moves (and mark the unplayable ones), last first so earlier offsets stay valid.
   // (Plain node splitting: live Range objects make large chapters very slow.)
-  wraps.sort((a, b) => b.tok.start - a.tok.start)
-  for (const { tok, link } of wraps) {
+  const marks: { tok: MoveTok; link?: MoveLink; problem?: MoveProblem }[] = [...wraps, ...bad]
+  marks.sort((a, b) => b.tok.start - a.tok.start)
+  for (const { tok, link, problem } of marks) {
     const a = nodeAt(tok.start)
     const b = nodeAt(tok.end - 1)
     if (!a || !b) continue
     const spans = wrap(a.node, tok.start - a.start, b.node, tok.end - b.start)
     if (!spans.length) continue
     for (const span of spans) {
-      span.className = link.main ? 'mv main' : 'mv'
-      links.set(span, link)
+      if (link) {
+        span.className = link.main ? 'mv main' : 'mv'
+        links.set(span, link)
+      } else if (problem) {
+        span.className = 'mv-bad'
+        span.title = `Not played (${problem.reason}): ${problem.detail}`
+      }
     }
-    stats.moves++
+    if (link) stats.moves++
   }
   return stats
 }
@@ -747,17 +907,6 @@ function lift(first: Node, last: Node): HTMLSpanElement | null {
 function mostlyMoves(block: Element | null): boolean {
   const words = (block?.textContent ?? '').split(/\s+/)
   return words.filter((w) => /[A-Za-z]{3,}/.test(w) && !/^[KQRBNP♔-♟]?[a-h]?[1-8]?x?[a-h][1-8]/.test(w)).length <= 2
-}
-
-/** One character different (same length), or the same apart from a capture sign. */
-function nearMiss(a: string, b: string): boolean {
-  if (a.replace('x', '') === b.replace('x', '')) return true
-  if (a.length !== b.length) return false
-  // The piece must be right: "Kg8" is never "Rg8".
-  if ((/^[KQRBN]/.test(a) || /^[KQRBN]/.test(b)) && a[0] !== b[0]) return false
-  let d = 0
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && ++d > 1) return false
-  return d === 1
 }
 
 function expand(p: string): string[] {

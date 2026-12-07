@@ -27,3 +27,5 @@
 .epub-text .mv { cursor: pointer; border-radius: 3px; text-decoration: underline dotted rgba(47,111,79,.45); text-underline-offset: 3px; }
 .epub-text .mv:hover { background: rgba(47,111,79,.12); }
 .epub-text .mv.current { background: rgba(47,111,79,.28); text-decoration: none; }
+/* A main-line move that could not be played: hover for why. */
+.epub-text .mv-bad { cursor: help; text-decoration: underline dotted rgba(180,60,40,.55); text-underline-offset: 3px; }

@@ -79,7 +79,7 @@ button.big { font-size: 1.1rem; padding: 12px 22px; }
 .page.selecting .hitbox { pointer-events: none; }
 /* Invisible, selectable text over a PDF page (moves in it are clickable). */
 .text-host { position: absolute; inset: 0; overflow: hidden; line-height: 1; }
-.textLayer > div > *, .textLayer > div > .mv > * { position: absolute; color: transparent; white-space: pre; transform-origin: 0 0; cursor: text; font-weight: normal; }
+.textLayer > div > *, .textLayer > div > .mv > *, .textLayer > div > .mv-bad > * { position: absolute; color: transparent; white-space: pre; transform-origin: 0 0; cursor: text; font-weight: normal; }
 .textLayer ::selection { background: rgba(47,111,79,.3); }
 .textLayer .pdf-fig { display: none; }
 /* A move is one span, or a span around the pieces of text it is printed in (piece symbol, square). */
@@ -88,6 +88,9 @@ button.big { font-size: 1.1rem; padding: 12px 22px; }
 .textLayer .mv.current, .textLayer .mv.current > * { background: rgba(47,111,79,.3); border-bottom-color: transparent; }
 /* A span lifted around placed pieces has no box of its own: only its pieces are drawn. */
 .textLayer > div > .mv, .textLayer > div > .mv:hover, .textLayer > div > .mv.current { position: static; border: 0; background: none; }
+/* A main-line move that could not be played (hover for why). */
+.textLayer .mv-bad, .textLayer .mv-bad > * { border-bottom: 2px dotted rgba(180,60,40,.55); cursor: help; }
+.textLayer > div > .mv-bad { position: static; border: 0; }
 .page.selecting .text-host { pointer-events: none; }
 .selection { position: absolute; border: 2px dashed var(--accent); background: rgba(47,111,79,.1); pointer-events: none; }
 .selection.busy { display: grid; place-items: center; color: var(--accent); font-weight: 600; background: rgba(255,255,255,.6); }

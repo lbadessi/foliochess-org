@@ -1,0 +1,207 @@
+{
+ "_about": "Diagrams of tests/fixtures/moves-simple-chess.html, as the app read them from the pictures of the Simple Chess EPUB (placement, side to move, where the side came from).",
+ "diagrams": {
+  "img37.jpg": {
+   "placement": "r4r2/1p3pkp/p2p1np1/P2Pp3/4P3/2N2P2/1P4PP/2R2RK1",
+   "side": "w",
+   "source": "default"
+  },
+  "img38.jpg": {
+   "placement": "r2r2k1/pp2pp1p/3p1npb/7q/2P1P3/1PNQ1PP1/P2B2KP/2RR4",
+   "side": "w",
+   "source": "default"
+  },
+  "img39.jpg": {
+   "placement": "2rq2k1/5p1p/p1R1p1p1/3PQ3/P5PP/5P2/6K1/8",
+   "side": "w",
+   "source": "default"
+  },
+  "img40.jpg": {
+   "placement": "rn1q1rk1/pb2pp1p/1p4p1/2pp4/2P5/1PQ2NP1/P2PPPBP/R4RK1",
+   "side": "w",
+   "source": "default"
+  },
+  "img41.jpg": {
+   "placement": "2r1qr2/p2Rp1kp/1p2Qpp1/8/8/1P4P1/P3PPbP/3R2K1",
+   "side": "w",
+   "source": "default"
+  },
+  "img42.jpg": {
+   "placement": "2rr2k1/1p3ppp/8/pB1p4/P2Pb1P1/8/1P3PP1/R3R1K1",
+   "side": "w",
+   "source": "default"
+  }
+ },
+ "examples": {
+  "38": {
+   "about": "Fragment from diagram 38, numbered from 1 (bug: \"1. Nd5\" was played from the starting position).",
+   "diagram": "img38.jpg",
+   "first_ply": 0,
+   "sans": [
+    "Nd5",
+    "Nxd5",
+    "cxd5",
+    "Rac8",
+    "Rc3",
+    "Bxd2",
+    "Rxd2",
+    "Qh6",
+    "Rdc2",
+    "Qf8",
+    "a4",
+    "Qe8",
+    "Rc7",
+    "Rxc7",
+    "Rxc7",
+    "Rb8",
+    "Qc3",
+    "Qd8",
+    "e5",
+    "a6",
+    "h4",
+    "b5",
+    "Rc6",
+    "bxa4",
+    "bxa4",
+    "dxe5",
+    "Qxe5",
+    "Rc8",
+    "g4",
+    "e6",
+    "Qc3",
+    "Rxc6",
+    "dxc6",
+    "Kf8",
+    "c7",
+    "Qc8",
+    "Qh8+"
+   ],
+   "uci": {
+    "0": "c3d5",
+    "1": "f6d5",
+    "4": "c1c3",
+    "8": "d2c2"
+   },
+   "anchor": {
+    "img": "img38"
+   }
+  },
+  "40": {
+   "about": "Game from move 1 (\"9. Oc2\" is the scan's Qc2); the note \"16...e5 ... because of / 17. Nxe5!\" stands in a bold paragraph of its own (bug: 18. Rad1 and the rest were lost).",
+   "diagram": null,
+   "first_ply": 0,
+   "sans": [
+    "Nf3",
+    "Nf6",
+    "c4",
+    "b6",
+    "g3",
+    "Bb7",
+    "Bg2",
+    "c5",
+    "O-O",
+    "g6",
+    "b3",
+    "Bg7",
+    "Bb2",
+    "O-O",
+    "Nc3",
+    "Ne4",
+    "Qc2",
+    "Nxc3",
+    "Bxc3",
+    "Bxc3",
+    "Qxc3",
+    "d5",
+    "d4",
+    "cxd4",
+    "Qxd4",
+    "dxc4",
+    "Qxc4",
+    "Nc6",
+    "Rfd1",
+    "Qe8",
+    "Qf4",
+    "Rc8",
+    "Rd2",
+    "Kg7",
+    "Rad1",
+    "Ba8",
+    "Ne5",
+    "Nxe5",
+    "Qxe5+",
+    "f6",
+    "Qe6",
+    "Bxg2",
+    "Rd7",
+    "Rf7",
+    "Kxg2",
+    "Rc5",
+    "Rxa7",
+    "b5",
+    "e3"
+   ],
+   "uci": {
+    "16": "d1c2",
+    "28": "f1d1",
+    "32": "d1d2",
+    "34": "a1d1",
+    "35": "b7a8"
+   },
+   "anchor": {
+    "text": "White: U. Andersson"
+   }
+  },
+  "42": {
+   "about": "Fragment from diagram 42, White to move (bug: \"1. f3 Bg6\" was played from the starting position).",
+   "diagram": "img42.jpg",
+   "first_ply": 0,
+   "sans": [
+    "f3",
+    "Bg6",
+    "Re7",
+    "b6",
+    "Rae1",
+    "h6",
+    "Rb7",
+    "Rd6",
+    "Ree7",
+    "h5",
+    "gxh5",
+    "Bxh5",
+    "g4",
+    "Bg6",
+    "f4",
+    "Rc1+",
+    "Kf2",
+    "Rc2+",
+    "Ke3",
+    "Be4",
+    "Rxf7",
+    "Rg6",
+    "g5",
+    "Kh7",
+    "Rfe7",
+    "Rxb2",
+    "Be8",
+    "Rb3+",
+    "Ke2",
+    "Rb2+",
+    "Ke1",
+    "Rd6",
+    "Rxg7+",
+    "Kh8",
+    "Rge7"
+   ],
+   "uci": {
+    "0": "f2f3",
+    "1": "e4g6",
+    "4": "a1e1",
+    "8": "e1e7"
+   },
+   "anchor": {
+    "img": "img42"
+   }
+  }
+ }
+}

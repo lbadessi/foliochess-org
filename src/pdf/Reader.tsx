@@ -11,7 +11,7 @@ import { VISION_LANES } from '../recognition/vision'
 import { settled, settleSide, sideFromCaption } from '../chess/position'
 import type { Diagram, NormRect } from '../chess/types'
 import { buildPageText, placeDiagrams } from './textlayer'
-import { centerMove, highlightMove, linkMoves, unlinkMoves, type MoveLink } from '../epub/moves'
+import { centerMove, highlightMove, linkMoves, reportProblems, unlinkMoves, type MoveLink } from '../epub/moves'
 import { getBook, listDiagrams, putDiagram, deleteDiagram, updateBook, StorageFullError } from '../storage/db'
 
 interface Props {
@@ -138,6 +138,7 @@ export function Reader({ bookHash, onExit }: Props) {
         fixed++
       }
       ;(window as unknown as { __moves?: unknown }).__moves = { ...st, fixes: undefined, fixed, ms: Math.round(performance.now() - t0) }
+      reportProblems(st.problems)
     })
     return linking.current
   }

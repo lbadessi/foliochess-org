@@ -1,0 +1,171 @@
+# Clickable moves: regression tests for the move linker (src/epub/moves.ts + src/chess/san.ts), run in a real browser
+# page on book HTML. Needs the dev server (it serves the TypeScript sources):
+#   npm run dev        then    python tests/e2e/moves_regression.py [http://localhost:5173/]
+#
+# Every position is checked against an independent replay: the expected moves are written out here as standard SAN
+# and played with chess.js in strict mode (a different reader from the app's), plus hand-checked UCI for key moves.
+import json, os, sys
+from playwright.sync_api import sync_playwright
+from browser import launch
+from moves_harness import link
+
+URL = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:5173/'
+HERE = os.path.dirname(os.path.abspath(__file__))
+FIX = os.path.join(HERE, '..', 'fixtures')
+
+ORACLE = """
+async ({ fen, sans }) => {
+  const { Chess } = await import('/node_modules/chess.js/dist/esm/chess.js')
+  const g = new Chess(fen)
+  const fens = [g.fen()], uci = []
+  for (const s of sans) {
+    const m = g.move(s, { strict: true })
+    fens.push(g.fen()); uci.push(m.from + m.to + (m.promotion ?? ''))
+  }
+  return { fens, uci }
+}
+"""
+
+failures = []
+
+
+def check(name, cond, detail=''):
+    print(('  ok   ' if cond else '  FAIL ') + name + ('' if cond else f'  -- {detail}'))
+    if not cond:
+        failures.append(name)
+
+
+def label(ply, san):
+    return f"{ply // 2 + 1}{'...' if ply % 2 else '.'}{san}"
+
+
+def check_line(pg, res, name, start, first_ply, sans, anchors=None, tokens=None):
+    """The main line from `start` (placement and side) has exactly `sans` from `first_ply` on, each move linked once,
+    in order, with the right number, and the position after each ply is the strict replay's."""
+    moves = [m for m in res['moves'] if m.get('main') and ' '.join(m['start'].split()[:2]) == start]
+    want = [label(first_ply + i, s) for i, s in enumerate(sans)]
+    got = [m['label'] for m in moves]
+    check(f'{name}: every move linked, in order, numbered right ({len(sans)} plies)', got == want, f'got {got}')
+    oracle = pg.evaluate(ORACLE, {'fen': moves[0]['start'] if moves else start + ' - - 0 1', 'sans': sans})
+    bad = [(m['label'], m['fen'], oracle['fens'][i + 1]) for i, m in enumerate(moves[:len(sans)]) if m['fen'] != oracle['fens'][i + 1]]
+    check(f'{name}: position after every ply matches the replay', not bad and len(moves) >= len(sans), bad[:2])
+    check(f'{name}: ply index of each link', all(m['ply'] == i + 1 for i, m in enumerate(moves)), [m['ply'] for m in moves][:5])
+    for ply, uci in (anchors or {}).items():
+        check(f'{name}: {want[ply]} is {uci}', oracle['uci'][ply] == uci, oracle['uci'][ply])
+    if tokens:
+        check(f'{name}: the printed tokens are the links', [m['text'] for m in moves] == tokens, [m['text'] for m in moves])
+    return moves
+
+
+def simple_chess(pg):
+    print('Simple Chess, examples 38, 40, 42 (book markup, diagrams as read by the app)')
+    html = open(os.path.join(FIX, 'moves-simple-chess.html'), encoding='utf-8').read()
+    fixture = json.load(open(os.path.join(FIX, 'moves-simple-chess.json'), encoding='utf-8'))
+    ds, examples = fixture['diagrams'], fixture['examples']
+    res = link(pg, html, ds)
+    st = res['stats']
+    check('no main-line move left unplayed', st['problems'] == [], st['problems'])
+    check('diagrams 39, 40 and 41 agree with the games', st['matched'] == 3, (st['checkpoints'], st['matched']))
+    check('no diagram rewritten from the moves', st['fixes'] == [], st['fixes'])
+
+    for key, ex in examples.items():
+        start = (ds[ex['diagram']]['placement'] if ex['diagram'] else 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR') + ' w'
+        check_line(pg, res, f'example {key}', start, ex['first_ply'], ex['sans'], {int(k): v for k, v in ex['uci'].items()})
+    note = [m for m in res['moves'] if m['text'] == 'Nxe5' and m.get('label') == '17.Nxe5']
+    check('example 40: "17. Nxe5!" is the note 16...e5 17.Nxe5, not the game', len(note) == 1 and not note[0]['main'] and note[0]['sans'][-2:] == ['e5', 'Nxe5'], note)
+
+
+GAME = """
+<p class="noindent"><b>1. e4 d5 2. e5 f5 3. exf6 e.p. Nxf6</b></p>
+<p class="noindent"><b>4.d4 Bf5 5 Nf3 e6</b></p>
+<p class="noindent"><b>6. Bd3 Bxd3<br/>7. Qxd3 Nc6</b></p>
+<p class="noindent"><b>8. 0-0 Qd7 9. Nc3 O-O-O!?</b></p>
+<p class="noindent"><b>10. Bg5 h6?!</b></p>
+<p class="indent">A comment between moves, with a square or two in it: the pawn on e6 is weak.</p>
+<p class="noindent"><b>11. Bxf6 gxf6 12. Rfe1 Bd6 13. Rad1</b></p>
+<p class="noindent"><b>13... Rhg8</b></p>
+<p class="noindent"><b>14. Re3 Rg7 15. Rde1</b> (15. Rxe6? Qxe6) <b>15…Rdg8 16. R1e2!! Kb8</b></p>
+"""
+GAME_SANS = ['e4', 'd5', 'e5', 'f5', 'exf6', 'Nxf6', 'd4', 'Bf5', 'Nf3', 'e6', 'Bd3', 'Bxd3', 'Qxd3', 'Nc6', 'O-O', 'Qd7', 'Nc3',
+             'O-O-O', 'Bg5', 'h6', 'Bxf6', 'gxf6', 'Rfe1', 'Bd6', 'Rad1', 'Rhg8', 'Re3', 'Rg7', 'Rde1', 'Rdg8', 'R1e2', 'Kb8']
+START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w'
+
+
+def notation(pg):
+    print('Notation: numbers, spacing, line breaks, castling, en passant, disambiguation, annotations')
+    res = link(pg, GAME)
+    check_line(pg, res, 'game', START, 0, GAME_SANS, {4: 'e5f6', 14: 'e1g1', 17: 'e8c8', 22: 'f1e1', 24: 'a1d1', 25: 'h8g8', 28: 'd1e1', 29: 'd8g8', 30: 'e1e2'})
+    var = [m.get('label') for m in res['moves'] if not m.get('main')]
+    check('the bracketed 15. Rxe6? Qxe6 is a note on the game', var == ['15.Rxe6', '15...Qxe6'], var)
+    check('no problems', res['stats']['problems'] == [], res['stats']['problems'])
+
+    print('Promotion, check and mate; a fragment numbered from move 50; figurines; full-square disambiguation')
+    res = link(pg, '<p class="image"><img src="d1.png"/></p><p><b>50. a8Q Kf6 51. Qf8+ Ke5 52. Qe7+ Kd5 53. Qe3</b></p>',
+               {'d1.png': {'placement': '8/P5k1/8/8/8/8/6K1/8'}})
+    check_line(pg, res, 'promotion', '8/P5k1/8/8/8/8/6K1/8 w', 98, ['a8=Q', 'Kf6', 'Qf8+', 'Ke5', 'Qe7+', 'Kd5', 'Qe3'], {0: 'a7a8q'})
+    res = link(pg, '<p><b>1. e4 e5 2. ♗c4 ♘c6 3. ♕h5 ♘f6?? 4. ♕xf7#</b> 1-0</p>')
+    check_line(pg, res, 'mate in figurines', START, 0, ['e4', 'e5', 'Bc4', 'Nc6', 'Qh5', 'Nf6', 'Qxf7#'], {6: 'h5f7'})
+    res = link(pg, '<p class="image"><img src="d2.png"/></p><p><b>30. Nbd2 Ke7 31. Nd4 Kf6 32. N2f3</b></p>',
+               {'d2.png': {'placement': '4k3/8/8/8/8/5N2/8/1N2K3'}})
+    check_line(pg, res, 'knights by file and rank', '4k3/8/8/8/8/5N2/8/1N2K3 w', 58, ['Nbd2', 'Ke7', 'Nd4', 'Kf6', 'N2f3'], {0: 'b1d2', 4: 'd2f3'})
+    # Queens on e4, h4 and h1 all reach e1: only "Qh4e1" names the one on h4. Then e1 and e4 both reach e2.
+    res = link(pg, '<p class="image"><img src="d3.png"/></p><p><b>40. Qh4e1 Kb8 41. Qe4e2</b></p>',
+               {'d3.png': {'placement': '2k5/8/8/8/4Q2Q/8/8/K6Q'}})
+    check_line(pg, res, 'queens by square', '2k5/8/8/8/4Q2Q/8/8/K6Q w', 78, ['Qh4e1', 'Kb8', 'Q4e2'], {0: 'h4e1', 2: 'e4e2'})
+    # Black knights on g7 and g3 both reach f5 (and then e3 is reached from f5 only).
+    res = link(pg, '<p class="image"><img src="d4.png"/></p><p><b>22. … N(g7)f5 23. Kd2 N(5)e3</b></p>',
+               {'d4.png': {'placement': '4k3/6n1/8/8/8/6n1/8/4K3', 'side': 'b'}})
+    check_line(pg, res, 'disambiguation in brackets', '4k3/6n1/8/8/8/6n1/8/4K3 b', 43, ['N7f5', 'Kd2', 'Ne3'], {0: 'g7f5', 2: 'f5e3'})
+
+
+def errors(pg):
+    print('Unplayable moves are reported, never dropped silently, and never played from a wrong position')
+    res = link(pg, '<p><b>1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxe5 Nf6 5. O-O</b></p>')
+    check_line(pg, res, 'moves before an illegal one', START, 0, ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6'])
+    pr = res['stats']['problems']
+    check('the illegal move is reported with its position', len(pr) == 1 and pr[0]['label'] == '4.Bxe5' and pr[0]['reason'] == 'illegal'
+          and 'bishop' in pr[0]['detail'] and pr[0]['fen'].startswith('r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2'), pr)
+    check('it is marked in the text, the moves after it are not linked', [m['text'] for m in res['moves'] if m.get('bad')] == ['Bxe5']
+          and not any(m['text'] in ('Nf6', 'O-O') for m in res['moves']), res['moves'][-3:])
+
+    # (Diagrams marked as checked by the reader, so the app doesn't try to repair them to fit the moves.)
+    res = link(pg, '<p class="image"><img src="d5.png"/></p><p><b>1. Rd1 Kh8 2. Rd8+</b></p>', {'d5.png': {'placement': '6k1/8/8/8/8/8/8/R4RK1', 'corrected': True}})
+    pr = res['stats']['problems']
+    check('an ambiguous move is reported as ambiguous, naming the candidates', len(pr) == 1 and pr[0]['reason'] == 'ambiguous' and pr[0]['label'] == '1.Rd1'
+          and 'Rad1' in pr[0]['detail'] and 'Rfd1' in pr[0]['detail'] and not any(m.get('main') for m in res['moves']), pr)
+
+    res = link(pg, '<p class="image"><img src="d6.png"/></p><p><b>1. Nd4 Kd8</b></p>', {'d6.png': {'placement': '4k3/4r3/8/8/8/8/4N3/4K3', 'corrected': True}})
+    pr = res['stats']['problems']
+    check('a pinned piece cannot move (reported in the position of the diagram)', len(pr) == 1 and pr[0]['label'] == '1.Nd4' and pr[0]['reason'] == 'illegal'
+          and pr[0]['fen'].startswith('4k3/4r3/8/8/8/8/4N3/4K3 w') and not any(m.get('main') for m in res['moves']), pr)
+
+    res = link(pg, '<p><b>1. e4 e5</b></p><p><b>2. Xf3 Nc6</b></p><p><b>3. Bb5 a6</b></p>')
+    main = [m['label'] for m in res['moves'] if m.get('main')]
+    pr = res['stats']['problems']
+    check('after unreadable notation the game stops: nothing is played from a guessed position', main == ['1.e4', '1...e5'], main)
+    check('the move after it is reported (no position)', any(p['label'] == '3.Bb5' and p['reason'] == 'no-position' for p in pr), pr)
+
+    # A diagram whose first moves can't be played from it: later moves must not start a fragment from it either.
+    res = link(pg, '<p class="image"><img src="d7.png"/></p><p><b>1. Ke5 Ke7</b></p><p><b>2. Bd3 Kf7</b></p><p><b>3. Kd6 Bb7</b></p>',
+               {'d7.png': {'placement': '8/p3k3/1p2p3/1P1pP3/1b1P4/3BK3/8/8'}})
+    check('a diagram that does not fit its first moves starts no game further on', not any(m.get('main') for m in res['moves']), res['moves'])
+
+    # Notes and moves of another line never pass as the game's: a capture where there is nothing to take stays unplayed.
+    res = link(pg, '<p><b>1. e4 e5 2. Nf3 Nc6</b></p><p><b>3. Nxe5</b></p>')
+    pr = res['stats']['problems']
+    check('"3. Nxe5" with nothing to capture... is a real capture here', [m['label'] for m in res['moves'] if m.get('main')][-1] == '3.Nxe5', res['moves'])
+    res = link(pg, '<p><b>1. e4 e5 2. Nf3 Nc6</b></p><p><b>3. Nxd4</b></p>')
+    pr = res['stats']['problems']
+    check('...but "3. Nxd4" (empty d4) is never read as Nd4', pr and pr[0]['label'] == '3.Nxd4' and 'nothing to capture on d4' in pr[0]['detail'], pr)
+
+
+with sync_playwright() as p:
+    b = launch(p)
+    pg = b.new_page()
+    pg.goto(URL)
+    simple_chess(pg)
+    notation(pg)
+    errors(pg)
+    b.close()
+print(f'\n{len(failures)} failed' if failures else '\nall passed')
+sys.exit(1 if failures else 0)

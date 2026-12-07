@@ -1,0 +1,115 @@
+<!--
+  Examples 38, 40 and 42 of Michael Stean's "Simple Chess" (Dover EPUB edition), as the book's chapter marks them up:
+  each diagram is a picture after a bold number, the game's moves are bold paragraphs ("hang"), and notes are plain
+  prose. The moves and the markup are the book's; the prose between them is paraphrased. The pictures aren't
+  included: tests/fixtures/moves-simple-chess.json gives each diagram as the app's recognizer read it from the book.
+  Used by tests/e2e/moves_regression.py.
+-->
+<p class="centeri"><b>37.</b></p>
+<p class="image"><img alt="image" src="images/img37.jpg"/></p>
+<p class="indentb">The winning process is to win the file in a straightforward manner: 1. Na4 Rac8 2. Nb6 Rxc1 3. Rxc1 Rb8 4. Rc7 Ne8 5. Rd7 and Black is out of moves.</p>
+
+<p class="centeri"><b>38.</b></p>
+<p class="image"><img alt="image" src="images/img38.jpg"/></p>
+<p class="indent">Here the heavy pieces decide who gets the open file.</p>
+<p class="hang"><b>1.<span class="space"> </span>Nd5</b></p>
+<p class="indent">This forces the c file open.</p>
+<p class="hang"><b>1.<span class="space"> </span>…<span class="space1"> </span>Nxd5</b></p>
+<p class="indent">Practically forced.</p>
+<p class="hang"><b>2.<span class="space"> </span>cxd5<span class="space1"> </span>Rac8</b></p>
+<p class="hang"><b>3.<span class="space"> </span>Rc3!</b></p>
+<p class="indent">Taking control of the file.</p>
+<p class="hang"><b>3.<span class="space"> </span>…<span class="space1"> </span>Bxd2</b></p>
+<p class="hang"><b>4.<span class="space"> </span>Rxd2<span class="space1"> </span>Qh6</b></p>
+<p class="hang"><b>5.<span class="space"> </span>Rdc2<span class="space1"> </span>Qf8</b></p>
+<p class="hang"><b>6.<span class="space"> </span>a4</b></p>
+<p class="indent">Unnecessary; Rc7 at once was called for.</p>
+<p class="hang"><b>6.<span class="space"> </span>…<span class="space1"> </span>Qe8</b></p>
+<p class="hang"><b>7.<span class="space"> </span>Rc7!<span class="space1"> </span>Rxc7</b></p>
+<p class="hang"><b>8.<span class="space"> </span>Rxc7<span class="space1"> </span>Rb8</b></p>
+<p class="hang"><b>9.<span class="space"> </span>Qc3</b></p>
+<p class="indent">Threatening Qb4.</p>
+<p class="hang"><b>9.<span class="space"> </span>…<span class="space1"> </span>Qd8</b></p>
+<p class="hang"><b>10.<span class="space"> </span>e5</b></p>
+<p class="hang"><b>10.<span class="space"> </span>…<span class="space1"> </span>a6</b></p>
+<p class="indent">Preparing …b5.</p>
+<p class="hang"><b>11.<span class="space"> </span>h4!</b></p>
+<p class="hang"><b>11.<span class="space"> </span>…<span class="space1"> </span>b5</b></p>
+<p class="hang"><b>12.<span class="space"> </span>Rc6</b></p>
+<p class="hang"><b>12.<span class="space"> </span>…<span class="space1"> </span>bxa4</b></p>
+<p class="hang"><b>13.<span class="space"> </span>bxa4<span class="space1"> </span>dxe5</b></p>
+<p class="hang"><b>14.<span class="space"> </span>Qxe5<span class="space1"> </span>Rc8</b></p>
+<p class="indent">The a pawn is poisoned: 15. Rxa6? Rc2+ 16. Kh3 Qc8+.</p>
+<p class="hang"><b>15.<span class="space"> </span>g4!</b></p>
+<p class="hang"><b>15.<span class="space"> </span>…<span class="space1"> </span>e6</b></p>
+<p class="centeri"><b>39.</b></p>
+<p class="image"><img alt="image" src="images/img39.jpg"/></p>
+<p class="indent">An attempt to undermine the rook.</p>
+<p class="hang"><b>16.<span class="space"> </span>Qc3!<span class="space1"> </span>Rxc6</b></p>
+<p class="indent">Forced; 16…Rb8 17. dxe6 fxe6 18. Rc7 loses too.</p>
+<p class="hang"><b>17.<span class="space"> </span>dxc6 Kf8??</b></p>
+<p class="indent">A blunder; after 17…Qc7 18. a5 Kf8 19. Qb4+ Ke8 20. Qb7! Kd8 21. Qxa6 White also wins.</p>
+<p class="hang"><b>18.<span class="space"> </span>c7<span class="space1"> </span>Qc8</b></p>
+<p class="hang"><b>19.<span class="space"> </span>Qh8+</b> and Black resigned.</p>
+
+<p class="center">White: U. Andersson, Black: R. Knaak Capablanca Memorial Tournament, 1974</p>
+<p class="noindent"><b>1.<span class="space"> </span>Nf3 Nf6 2. c4 b6 3. g3 Bb7 4. Bg2 c5 5. 0-0 g6 6. b3 Bg7 7. Bb2 0-0 8. Nc3 Ne4 9. Oc2 Nxc3 10. Bxc3 Bxc3 11. Qxc3 d5?!</b></p>
+<p class="centeri"><b>40.</b></p>
+<p class="image"><img alt="image" src="images/img40.jpg"/></p>
+<p class="indent">Black is behind in development and should have kept the position closed with 11…d6.</p>
+<p class="hang"><b>12.<span class="space"> </span>d4!<span class="space1"> </span>cxd4</b></p>
+<p class="hang"><b>13.<span class="space"> </span>Qxd4<span class="space1"> </span>dxc4</b></p>
+<p class="hang"><b>14.<span class="space"> </span>Qxc4<span class="space1"> </span>Nc6</b></p>
+<p class="hang"><b>15.<span class="space"> </span>Rfd1</b></p>
+<p class="indent">Black's queen has no good square, e.g. 15…Qc7? 16. Nd4 Rac8 17. Bxc6 Bxc6 18. Rac1 Rfd8 19. Nxc6 Rxd1+ 20. Rxd1 Qxc6 21. Rd8+!</p>
+<p class="hang"><b>15.<span class="space"> </span>…<span class="space1"> </span>Qe8</b></p>
+<p class="hang"><b>16.<span class="space"> </span>Qf4!</b></p>
+<p class="hang"><b>16.<span class="space"> </span>…<span class="space1"> </span>Rc8</b></p>
+<p class="indent">This meets one threat, and 17. Qh6 can be met by f6. 16…e5 was impossible because of</p>
+<p class="hang"><b>17.<span class="space"> </span>Nxe5!</b></p>
+<p class="hang"><b>17.<span class="space"> </span>Rd2!</b></p>
+<p class="indent">Doubling on the d file.</p>
+<p class="hang"><b>17.<span class="space"> </span>…<span class="space1"> </span>Kg7</b></p>
+<p class="indent">The alternative 17…f6 is answered by 18. Bh3! Rd8 19. Be6+ Kg7 20. Rad1 Rxd2 21. Rxd2 Nd8 22. Nd4.</p>
+<p class="hang"><b>18.<span class="space"> </span>Rad1<span class="space1"> </span>Ba8</b></p>
+<p class="hang"><b>19.<span class="space"> </span>Ne5<span class="space1"> </span>Nxe5</b></p>
+<p class="hang"><b>20.<span class="space"> </span>Qxe5+f6</b></p>
+<p class="indent">Or 20…Kg8 21. Bxa8 Rxa8 22. Rd7 e6 23. Qf6!</p>
+<p class="hang"><b>21.<span class="space"> </span>Qe6<span class="space1"> </span>Bxg2</b></p>
+<p class="hang"><b>22.<span class="space"> </span>Rd7!</b></p>
+<p class="centeri"><b>41.</b></p>
+<p class="image"><img alt="image" src="images/img41.jpg"/></p>
+<p class="indent">The rook reaches the seventh.</p>
+<p class="hang"><b>22.<span class="space"> </span>…<span class="space1"> </span>Rf7</b></p>
+<p class="hang"><b>23.<span class="space"> </span>Kxg2<span class="space1"> </span>Rc5</b></p>
+<p class="hang"><b>24.<span class="space"> </span>Rxa7<span class="space1"> </span>b5</b></p>
+<p class="hang"><b>25.<span class="space"> </span>e3</b></p>
+<p class="indentb">And Black resigned.</p>
+
+<p class="centeri"><b>42.</b></p>
+<p class="image"><img alt="image" src="images/img42.jpg"/></p>
+<p class="indent">White, to move, controls the e file thanks to the bishop on b5.</p>
+<p class="hang"><b>1.<span class="space"> </span>f3<span class="space1"> </span>Bg6</b></p>
+<p class="hang"><b>2.<span class="space"> </span>Re7</b></p>
+<p class="indent">The entry point.</p>
+<p class="hang"><b>2.<span class="space"> </span>…<span class="space1"> </span>b6</b></p>
+<p class="hang"><b>3.<span class="space"> </span>Rae1</b></p>
+<p class="indent">More accurate than 3. Rb7 Rc2.</p>
+<p class="hang"><b>3.<span class="space"> </span>…<span class="space1"> </span>h6</b></p>
+<p class="hang"><b>4.<span class="space"> </span>Rb7<span class="space1"> </span>Rd6</b></p>
+<p class="hang"><b>5.<span class="space"> </span>Ree7<span class="space1"> </span>h5</b></p>
+<p class="hang"><b>6.<span class="space"> </span>gxh5<span class="space1"> </span>Bxh5</b></p>
+<p class="hang"><b>7.<span class="space"> </span>g4<span class="space1"> </span>Bg6</b></p>
+<p class="hang"><b>8.<span class="space"> </span>f4!</b></p>
+<p class="hang"><b>8.<span class="space"> </span>…<span class="space1"> </span>Rc1 +</b></p>
+<p class="hang"><b>9.<span class="space"> </span>Kf2<span class="space1"> </span>Rc2+</b></p>
+<p class="hang"><b>10.<span class="space"> </span>Ke3<span class="space1"> </span>Be4</b></p>
+<p class="hang"><b>11.<span class="space"> </span>Rxf7<span class="space1"> </span>Rg6</b></p>
+<p class="hang"><b>12.<span class="space"> </span>g5<span class="space1"> </span>Kh7</b></p>
+<p class="hang"><b>13.<span class="space"> </span>Rfe7<span class="space1"> </span>Rxb2</b></p>
+<p class="hang"><b>14.<span class="space"> </span>Be8</b></p>
+<p class="hang"><b>14.<span class="space"> </span>…<span class="space1"> </span>Rb3 +</b></p>
+<p class="hang"><b>15.<span class="space"> </span>Ke2 Rb2 +</b></p>
+<p class="hang"><b>16.<span class="space"> </span>Ke1<span class="space1"> </span>Rd6</b></p>
+<p class="hang"><b>17.<span class="space"> </span>Rxg7 + Kh8</b></p>
+<p class="hang"><b>18.<span class="space"> </span>Rge7</b> Black resigns.</p>
