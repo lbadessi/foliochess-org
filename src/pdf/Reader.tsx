@@ -8,9 +8,11 @@ import { PanelDivider } from '../PanelDivider'
 import { usePanelWidth } from '../usePanelWidth'
 import { recognizeDiagram, warmUpRecognizer } from '../recognition/recognizer'
 import { VISION_LANES } from '../recognition/vision'
-import { settled, settleSide, sideFromCaption } from '../chess/position'
+import { settled, settleSide, sideFromCaption, sideNote, withMarker } from '../chess/position'
 import type { Diagram, NormRect } from '../chess/types'
 import { buildPageText, markNotation, placeDiagrams } from './textlayer'
+import { boardOf, markerReading, readSideMarkers } from './markers'
+import { MARKER_TRUST } from '../recognition/side-marker'
 import { centerMove, gamePgn, highlightMove, linkMoves, reportProblems, unlinkMoves, type MoveLink } from '../epub/moves'
 import { getBook, listDiagrams, putDiagram, deleteDiagram, updateBook, StorageFullError } from '../storage/db'
 
@@ -232,6 +234,16 @@ export function Reader({ bookHash, onExit }: Props) {
         })()
       : null
     const read = await recognizeDiagram(image, labels, hint)
+    // The board's 8x8 squares on the page: where the recognizer found them, else the box itself (side-to-move
+    // markers are looked for beside them).
+    const board = read?.box
+      ? {
+          x: region.x + read.box.x0 * region.w,
+          y: region.y + read.box.y0 * region.h,
+          w: (read.box.x1 - read.box.x0) * region.w,
+          h: (read.box.y1 - read.box.y0) * region.h,
+        }
+      : rect
     if (tighten && read?.box) {
       // Snap the hit-box to the board the recognizer found (plus a thin margin).
       const b = read.box
@@ -260,7 +272,19 @@ export function Reader({ bookHash, onExit }: Props) {
       createdAt: now,
       updatedAt: now,
     }
-    return { diagram, read }
+    return { diagram, read, board }
+  }
+
+  /** Reads the side-to-move markers beside newly read diagrams of one page; `others` are the page's other diagrams. */
+  async function markDiagrams(page: PDFPageProxy, fresh: { diagram: Diagram; board: NormRect }[], others: Diagram[]): Promise<Diagram[]> {
+    if (!fresh.length) return []
+    try {
+      const found = await readSideMarkers(page, [...fresh.map((f) => f.board), ...others.map((k) => boardOf(k.rect))])
+      return fresh.map((f, i) => withMarker(f.diagram, markerReading(found[i]), MARKER_TRUST))
+    } catch (e) {
+      console.warn(`page ${page.pageNumber}: side-to-move markers not read: ${(e as Error).message}`)
+      return fresh.map((f) => f.diagram)
+    }
   }
 
   async function onSelect(page: PDFPageProxy, rect: NormRect) {
@@ -268,9 +292,12 @@ export function Reader({ bookHash, onExit }: Props) {
     setBusy({ page: page.pageNumber, rect })
     setNotice(null)
     try {
-      const { diagram, read } = await readRect(page, rect)
+      const got = await readRect(page, rect)
+      const { read } = got
       // A box drawn over a diagram that is already there replaces it (a re-read).
-      const replaced = diagramsRef.current.filter((k) => k.page === diagram.page && overlaps(k.rect, diagram.rect))
+      const replaced = diagramsRef.current.filter((k) => k.page === got.diagram.page && overlaps(k.rect, got.diagram.rect))
+      const others = diagramsRef.current.filter((k) => k.page === got.diagram.page && !replaced.includes(k))
+      const [diagram] = await markDiagrams(page, [got], others)
       await Promise.all(replaced.map((k) => deleteDiagram(k.id)))
       await putDiagram(diagram)
       diagramsRef.current = [...diagramsRef.current.filter((k) => !replaced.includes(k)), diagram]
@@ -294,13 +321,13 @@ export function Reader({ bookHash, onExit }: Props) {
     const page = await doc.getPage(pageNumber)
     const onPage = () => diagramsRef.current.filter((x) => x.page === pageNumber)
     const rects = (await findDiagramRects(page, thorough)).filter((r) => !onPage().some((k) => overlaps(k.rect, r)))
-    let added = 0
     let second: NormRect[] | null = null
+    const fresh: { diagram: Diagram; board: NormRect }[] = []
     for (const rect of rects) {
       setBusy({ page: pageNumber, rect })
       // Boxes that look like a board are kept even when the read is doubtful:
       // they get an orange outline and open in the editor.
-      let { diagram, read } = await readRect(page, rect, true)
+      let { diagram, read, board } = await readRect(page, rect, true)
       if (read && read.minConfidence < 0.6) {
         // A doubtful read: the classic finder's box for the same board sometimes
         // crops it in a way the reader handles better. Keep the better read.
@@ -309,15 +336,19 @@ export function Reader({ bookHash, onExit }: Props) {
         if (alt) {
           const again = await readRect(page, alt, true)
           const score = (r: typeof read) => (r ? (r.plausible ? 1 : 0) + r.minConfidence : -1)
-          if (score(again.read) > score(read)) ({ diagram, read } = again)
+          if (score(again.read) > score(read)) ({ diagram, read, board } = again)
         }
       }
-      if (read && !onPage().some((k) => overlaps(k.rect, diagram.rect))) {
-        await putDiagram(diagram)
-        diagramsRef.current = [...diagramsRef.current, diagram]
-        setDiagrams((ds) => [...ds, diagram])
-        added++
-      }
+      if (read && ![...onPage(), ...fresh.map((f) => f.diagram)].some((k) => overlaps(k.rect, diagram.rect))) fresh.push({ diagram, board })
+    }
+    // Once every board on the page is known: whose move each one is, from the marker printed beside it.
+    let added = 0
+    for (const diagram of await markDiagrams(page, fresh, onPage())) {
+      if (onPage().some((k) => overlaps(k.rect, diagram.rect))) continue
+      await putDiagram(diagram)
+      diagramsRef.current = [...diagramsRef.current, diagram]
+      setDiagrams((ds) => [...ds, diagram])
+      added++
     }
     setBusy(null)
     return added
@@ -415,6 +446,43 @@ export function Reader({ bookHash, onExit }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, bookHash])
 
+  // Diagrams saved before side-to-move markers were read get theirs now, page by page, in the background.
+  useEffect(() => {
+    if (!doc) return
+    let stopped = false
+    ;(async () => {
+      const pages = [...new Set(diagramsRef.current.filter((d) => d.marker === undefined).map((d) => d.page))]
+      let moved = false
+      for (const p of pages) {
+        if (stopped) return
+        try {
+          const page = await doc.getPage(p)
+          const onPage = diagramsRef.current.filter((d) => d.page === p)
+          const found = await readSideMarkers(page, onPage.map((d) => boardOf(d.rect)))
+          for (const [i, was] of onPage.entries()) {
+            // The diagram as it is now: the move linker may have changed it while the page was read.
+            const d = diagramsRef.current.find((x) => x.id === was.id)
+            if (!d || d.marker !== undefined || stopped) continue
+            const next = withMarker(d, markerReading(found[i]), MARKER_TRUST)
+            await putDiagram(next)
+            diagramsRef.current = diagramsRef.current.map((x) => (x.id === d.id ? next : x))
+            setDiagrams((ds) => ds.map((x) => (x.id === d.id ? next : x)))
+            if (next.sideToMove !== d.sideToMove) moved = true
+          }
+        } catch (e) {
+          if (e instanceof StorageFullError) return
+          console.warn(`page ${p}: side-to-move markers not read: ${(e as Error).message}`)
+        }
+        await new Promise((r) => setTimeout(r, 0))
+      }
+      if (moved && !stopped) void relinkAll()
+    })()
+    return () => {
+      stopped = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc])
+
   useEffect(() => {
     localStorage.setItem('reader.panel', panelOpen ? 'on' : 'off')
   }, [panelOpen])
@@ -472,7 +540,7 @@ export function Reader({ bookHash, onExit }: Props) {
 
   const d = active?.diagram
   const showPanel = wide ? panelOpen : !!active || !!moveView
-  const sideNote = d ? { caption: 'side to move from caption', default: 'side to move not printed', check: `${d.sideToMove === 'w' ? 'White' : 'Black'} to move (in check)`, user: 'side to move set by you', moves: 'checked against the game score' }[d.sideSource] : ''
+  const note = d ? sideNote(d) : ''
 
   return (
     <div
@@ -584,7 +652,7 @@ export function Reader({ bookHash, onExit }: Props) {
               sideToMove={d.sideToMove}
               orientation={d.orientation}
               confidences={d.corrected ? undefined : d.confidences}
-              subtitle={`Page ${d.page} · ${sideNote}`}
+              subtitle={`Page ${d.page} · ${note}`}
               startInEdit={active.startInEdit}
               onSave={(next) => saveCorrection(d, next)}
               onDelete={() => removeDiagram(d)}

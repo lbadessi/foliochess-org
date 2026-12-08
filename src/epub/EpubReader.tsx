@@ -9,7 +9,7 @@ import { PanelDivider } from '../PanelDivider'
 import { usePanelWidth } from '../usePanelWidth'
 import { warmUpRecognizer } from '../recognition/recognizer'
 import { VISION_LANES } from '../recognition/vision'
-import { settled, settleSide, sideFromCaption } from '../chess/position'
+import { settled, settleSide, sideFromCaption, sideNote } from '../chess/position'
 import type { Diagram, NormRect } from '../chess/types'
 import { getBook, listDiagrams, putDiagram, deleteDiagram, updateBook, StorageFullError } from '../storage/db'
 import './epub.css'
@@ -520,7 +520,7 @@ export function EpubReader({ bookHash, onExit }: Props) {
 
   const d = active?.diagram
   const showPanel = wide ? panelOpen : !!active || !!moveView
-  const sideNote = d ? { caption: 'side to move from caption', default: 'side to move not printed', check: `${d.sideToMove === 'w' ? 'White' : 'Black'} to move (in check)`, user: 'side to move set by you', moves: 'checked against the game score' }[d.sideSource] : ''
+  const note = d ? sideNote(d) : ''
   const chapters = book?.chapters ?? []
   const chapterName = (n: number) => {
     const t = chapters[n - 1]?.title ?? `Section ${n}`
@@ -604,7 +604,7 @@ export function EpubReader({ bookHash, onExit }: Props) {
               sideToMove={d.sideToMove}
               orientation={d.orientation}
               confidences={d.corrected ? undefined : d.confidences}
-              subtitle={`${chapterName(d.page)} · ${sideNote}`}
+              subtitle={`${chapterName(d.page)} · ${note}`}
               startInEdit={active.startInEdit}
               onSave={(next) => saveCorrection(d, next)}
               onDelete={() => removeDiagram(d)}

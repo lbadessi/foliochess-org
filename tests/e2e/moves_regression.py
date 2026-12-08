@@ -266,6 +266,25 @@ def repairs(pg):
           and [p['label'] for p in res['stats']['problems']] == ['23.Ra8'], res['stats'])
 
 
+def marker_side(pg):
+    print("A diagram whose side to move comes from the book's marker")
+    # Chess Fundamentals, ch. 1: the marker says White to move, and the text asks "if it had been Black's move". That
+    # line is played from the picture, which stays White to move and is never repaired to fit it.
+    pos = '4k3/1pp5/8/2P5/8/8/8/4K3'
+    html = '<p class="image"><img src="m.png"/></p><p>Now if it had been Black’s move Black could play 1 … b6, 2 cxb6 cxb6 and draw.</p>'
+    conf = [0.4] * 64  # every square doubtful: a repair would be tried if it were allowed
+    res = link(pg, html, {'m.png': {'placement': pos, 'side': 'w', 'source': 'marker', 'confidences': conf}})
+    got = [m for m in res['moves'] if not m.get('bad')]
+    check("marker White, text Black's: the line is linked from the picture", [m['label'] for m in got] == ['1...b6', '2.cxb6', '2...cxb6']
+          and all(m['start'].startswith(pos + ' b') for m in got), [(m.get('label'), m.get('start')) for m in res['moves']])
+    check('...and the picture is neither repaired nor given the other side', res['stats']['fixes'] == [], res['stats']['fixes'])
+    res = link(pg, html, {'m.png': {'placement': pos, 'side': 'w', 'source': 'caption'}})
+    check('a caption still holds the diagram to its side (unchanged)', not [m for m in res['moves'] if not m.get('bad')], res['moves'])
+    html = '<p class="image"><img src="m.png"/></p><p>White plays 1. c6 bxc6 and the pawns are gone.</p>'
+    res = link(pg, html, {'m.png': {'placement': pos, 'side': 'w', 'source': 'marker'}})
+    check("the marker's own side plays as before", [m['label'] for m in res['moves'] if not m.get('bad')] == ['1.c6', '1...bxc6'], res['moves'])
+
+
 TAL_SANS = json.load(open(os.path.join(FIX, 'moves-tal-bronstein.json'), encoding='utf-8'))['sans']
 
 
@@ -498,6 +517,7 @@ with sync_playwright() as p:
     later_game(pg)
     misprints(pg)
     repairs(pg)
+    marker_side(pg)
     b.close()
 print(f'\n{len(failures)} failed' if failures else '\nall passed')
 sys.exit(1 if failures else 0)

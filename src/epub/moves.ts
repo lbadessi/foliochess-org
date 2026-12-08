@@ -614,7 +614,12 @@ export function linkMoves(
    */
   const fromDiagram = (d: Diagram, ply: number, moves: MoveTok[], repair = true): Line | null => {
     const side = ply % 2 ? 'b' : 'w'
-    if (d.sideToMove !== side && d.sideSource !== 'default' && d.sideSource !== 'check') return null
+    if (d.sideToMove !== side && d.sideSource !== 'default' && d.sideSource !== 'check') {
+      // The book's side-to-move marker says whose move it is, yet a note may ask "if it had been Black's move, 1...b6":
+      // that line is still played from the picture, as printed (never repaired to fit, nor changing whose move it is).
+      if (d.sideSource !== 'marker') return null
+      repair = false
+    }
     let placement = d.placement
     let best = playable(fenFor(placement, side, ply), moves)
     if (best < moves.length && !d.corrected && repair) {

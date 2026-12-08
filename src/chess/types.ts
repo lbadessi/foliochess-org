@@ -8,6 +8,19 @@ export interface NormRect {
 }
 
 export type Side = 'w' | 'b'
+
+/** A side-to-move marker as read from the page (see src/recognition/side-marker.ts). */
+export interface MarkerReading {
+  shape: 'triangle' | 'square'
+  fill: 'filled' | 'outlined' | 'unclear'
+  pointing: 'up' | 'down' | 'left' | 'right' | null
+  /** null: a marker is there but whose move it gives is unclear (or two disagree). */
+  side: Side | null
+  beside: 'left' | 'right'
+  level: 'top' | 'middle' | 'bottom'
+  confidence: number
+  doubt?: 'unclear' | 'conflict'
+}
 export type Orientation = 'white' | 'black'
 
 export interface Diagram {
@@ -24,8 +37,11 @@ export interface Diagram {
   /** How the book draws the board: 'black' means Black is at the bottom. */
   orientation: Orientation
   sideToMove: Side
-  /** Where the side to move came from. */
-  sideSource: 'caption' | 'default' | 'check' | 'user' | 'moves'
+  /** Where the side to move came from ('marker': the ▼/△ or ■/□ the book prints beside the board). */
+  sideSource: 'caption' | 'default' | 'check' | 'user' | 'moves' | 'marker'
+  /** The side-to-move marker read beside the board (PDFs): null when the page was searched and none was found,
+   *  absent when it hasn't been searched yet (diagrams saved before markers were read). */
+  marker?: MarkerReading | null
   /** Lowest per-square confidence from the recognizer (0..1). */
   minConfidence: number
   /** Per-square confidence in A1..H8 order, for highlighting doubtful squares. */

@@ -1,6 +1,6 @@
 // Position helpers: checks, FEN building, flipping, and caption reading.
 import { Chess } from 'chess.js'
-import type { Diagram, Side } from './types'
+import type { Diagram, MarkerReading, Side } from './types'
 
 export type Board = (string | null)[][] // [rank 8..1][file a..h]
 
@@ -132,6 +132,47 @@ export function sideFromCaption(text: string): Side | null {
   if (/[△▵]/.test(text)) return 'w'
   if (/[▲▴]/.test(text)) return 'b'
   return null
+}
+
+/** The marker as printed: ▼ △ ■ □ (◀ ▶ for a sideways triangle), ? when its fill can't be told. */
+export function markerGlyph(m: MarkerReading): string {
+  if (m.fill === 'unclear') return '?'
+  const filled = m.fill === 'filled'
+  if (m.shape === 'square') return filled ? '■' : '□'
+  const glyphs = { up: ['▲', '△'], down: ['▼', '▽'], left: ['◀', '◁'], right: ['▶', '▷'] }
+  return glyphs[m.pointing ?? 'up'][filled ? 0 : 1]
+}
+
+/**
+ * A diagram with the side-to-move marker read beside it. A trusted marker sets the side to move unless the user or
+ * the game score already did: it is the book saying whose move it is, surer than a caption read from nearby text
+ * ("Black wins material" under a diagram describes the play, not always whose move it is). The reading is kept
+ * either way, so a doubtful or unused marker can still be shown.
+ */
+export function withMarker(d: Diagram, m: MarkerReading | null, trust: number): Diagram {
+  const next: Diagram = { ...d, marker: m }
+  if (m?.side && m.confidence >= trust && !d.corrected && (d.sideSource === 'default' || d.sideSource === 'check' || d.sideSource === 'caption')) {
+    next.sideToMove = m.side
+    next.sideSource = 'marker'
+  }
+  return next
+}
+
+/** Where a diagram's side to move came from, for the analysis panel's subtitle. */
+export function sideNote(d: Diagram): string {
+  const who = d.sideToMove === 'w' ? 'White' : 'Black'
+  if (d.sideSource === 'marker' && d.marker) return `${who} to move (${markerGlyph(d.marker)} beside the diagram)`
+  // A marker was there but couldn't be read: say so rather than pass off the default as the book's.
+  if ((d.sideSource === 'default' || d.sideSource === 'check') && d.marker && !d.marker.side)
+    return `${d.marker.doubt === 'conflict' ? 'two markers disagree' : 'marker unclear'}: check who moves`
+  return {
+    caption: 'side to move from caption',
+    default: 'side to move not printed',
+    check: `${who} to move (in check)`,
+    user: 'side to move set by you',
+    moves: 'checked against the game score',
+    marker: `${who} to move (marker)`,
+  }[d.sideSource]
 }
 
 /** Diagrams saved before the side-to-move rule existed get it applied when loaded. */
