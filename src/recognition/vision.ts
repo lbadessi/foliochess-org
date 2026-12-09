@@ -9,7 +9,23 @@ export interface VisionUrls {
   mjs: string
   wasm: string
   detector: string
+  /** With ?gpu=1: ONNX Runtime's WebGPU build (its loader, and its wasm in parts). */
+  gpu: { mjs: string; wasm: string[] } | null
 }
+
+/** What a worker says once its models are loaded. */
+export interface VisionReady {
+  ready: true
+  provider: 'webgpu' | 'wasm'
+}
+
+/** The models' run time in the workers, for comparing ?gpu=1 with the default (window.__vision). */
+const stats = { provider: null as VisionReady['provider'] | null, ms: 0, runs: 0 }
+;(window as unknown as { __vision?: typeof stats }).__vision = stats
+
+const GPU = new URLSearchParams(location.search).get('gpu') === '1'
+/** How many parts scripts/copy-assets.mjs splits the WebGPU wasm into (the host refuses files over 25 MiB). */
+const GPU_WASM_PARTS = 2
 
 export type VisionRequest =
   | { type: 'init'; urls: VisionUrls }
@@ -53,12 +69,20 @@ function spawn(): Slot {
   const worker = new Worker(new URL('./vision.worker.ts', import.meta.url), { type: 'module' })
   let loaded = () => {}
   const slot: Slot = { worker, busy: 0, ready: new Promise<void>((r) => (loaded = r)) }
-  worker.onmessage = (e: MessageEvent<{ id: number; result?: unknown; error?: string; ready?: true }>) => {
-    if (e.data.ready) return loaded()
+  worker.onmessage = (e: MessageEvent<{ id: number; result?: unknown; error?: string; ms?: number } | VisionReady>) => {
+    if ('ready' in e.data) {
+      if (!stats.provider) console.info(`diagram models run on ${e.data.provider === 'webgpu' ? 'the graphics card (WebGPU)' : 'the processor (wasm)'}`)
+      stats.provider = e.data.provider
+      return loaded()
+    }
     const p = pending.get(e.data.id)
     if (!p) return
     pending.delete(e.data.id)
     p.slot.busy--
+    if (e.data.ms) {
+      stats.ms = Math.round(stats.ms + e.data.ms)
+      stats.runs++
+    }
     if (e.data.error) p.reject(new Error(e.data.error))
     else p.resolve(e.data.result as never)
   }
@@ -69,6 +93,12 @@ function spawn(): Slot {
     mjs: abs(`${base}vendor/ort/ort-wasm-simd-threaded.mjs`),
     wasm: abs(`${base}vendor/ort/ort-wasm-simd-threaded.wasm`),
     detector: abs(`${base}models/detector-v1.onnx`),
+    gpu: GPU
+      ? {
+          mjs: abs(`${base}vendor/ort/ort-wasm-simd-threaded.asyncify.mjs`),
+          wasm: Array.from({ length: GPU_WASM_PARTS }, (_, i) => abs(`${base}vendor/ort/ort-wasm-simd-threaded.asyncify.wasm.${i}`)),
+        }
+      : null,
   }
   worker.postMessage({ type: 'init', urls } satisfies VisionRequest)
   slots.push(slot)

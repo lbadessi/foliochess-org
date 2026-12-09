@@ -16,52 +16,120 @@ import type { Orientation } from '../chess/types'
 import type { Recognition } from './recognizer'
 import { findBoardRects } from '../pdf/detect-core'
 import { decodeDetections, DET_H, DET_W } from '../pdf/detect-model'
-import type { Hint, Picture, VisionRequest, VisionUrls } from './vision'
+import type { Hint, Picture, VisionReady, VisionRequest, VisionUrls } from './vision'
 
 let urls: VisionUrls | null = null
 
-async function ort() {
-  if (!urls) throw new Error('vision worker not initialised')
-  const m = await import('onnxruntime-web/wasm')
-  m.env.wasm.wasmPaths = { mjs: urls.mjs, wasm: urls.wasm }
-  return m
+type Ort = typeof import('onnxruntime-web')
+type Runtime = { o: Ort; providers: string[] }
+let runtime: Promise<Runtime> | null = null
+
+/** ONNX Runtime: its WebGPU build with ?gpu=1 when the browser offers a graphics card, else (and by default) wasm. */
+function ort(): Promise<Runtime> {
+  if (!urls) return Promise.reject(new Error('vision worker not initialised'))
+  const gpu = urls.gpu
+  runtime ??= (async () => (gpu && (await gpuRuntime(gpu))) || wasmRuntime())()
+  return runtime
 }
 
-type Session = import('onnxruntime-web').InferenceSession
-let detector: Promise<Session> | null = null
-let tiles: Promise<Session> | null = null
+async function wasmRuntime(): Promise<Runtime> {
+  const o = await import('onnxruntime-web/wasm')
+  o.env.wasm.wasmPaths = { mjs: urls!.mjs, wasm: urls!.wasm }
+  return { o, providers: ['wasm'] }
+}
+
+/** The WebGPU build, or null (and the wasm build is used, silently) when the browser can't run it. */
+async function gpuRuntime(gpu: NonNullable<VisionUrls['gpu']>): Promise<Runtime | null> {
+  try {
+    const api = (navigator as { gpu?: { requestAdapter(): Promise<unknown> } }).gpu
+    if (!api || !(await api.requestAdapter())) return null
+    const o = await import('onnxruntime-web/webgpu')
+    // The wasm comes in parts (see scripts/copy-assets.mjs): join them.
+    const parts = await Promise.all(
+      gpu.wasm.map(async (u) => {
+        const r = await fetch(u)
+        if (!r.ok) throw new Error(`${u}: ${r.status}`)
+        return new Uint8Array(await r.arrayBuffer())
+      }),
+    )
+    const wasm = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+    parts.reduce((at, p) => (wasm.set(p, at), at + p.length), 0)
+    o.env.wasm.wasmPaths = { mjs: gpu.mjs }
+    o.env.wasm.wasmBinary = wasm
+    return { o, providers: ['webgpu', 'wasm'] }
+  } catch {
+    return null
+  }
+}
+
+type Model = { o: Ort; session: import('onnxruntime-web').InferenceSession }
+let detector: Promise<Model> | null = null
+let tiles: Promise<Model> | null = null
 
 /** A model's session, created once; a failed load (a network blip while preloading) is tried again next time. */
-function session(get: () => Promise<Session> | null, set: (s: Promise<Session> | null) => void, url: () => string) {
+function load(get: () => Promise<Model> | null, set: (s: Promise<Model> | null) => void, url: () => string) {
   let s = get()
   if (!s) {
-    s = ort().then((o) => o.InferenceSession.create(url(), { executionProviders: ['wasm'] }))
+    s = create(url())
     set(s)
     s.catch(() => get() === s && set(null))
   }
   return s
 }
-const detectorSession = () => session(() => detector, (s) => (detector = s), () => urls!.detector)
-const tilesSession = () => session(() => tiles, (s) => (tiles = s), () => urls!.model)
+
+async function create(url: string): Promise<Model> {
+  const rt = await ort()
+  try {
+    return { o: rt.o, session: await rt.o.InferenceSession.create(url, { executionProviders: rt.providers }) }
+  } catch (e) {
+    if (!rt.providers.includes('webgpu')) throw e
+    // The graphics card failed on this model: run it, and any model loaded after it, on the processor.
+    runtime = wasmRuntime()
+    const { o } = await runtime
+    return { o, session: await o.InferenceSession.create(url, { executionProviders: ['wasm'] }) }
+  }
+}
+const detectorModel = () => load(() => detector, (s) => (detector = s), () => urls!.detector)
+const tilesModel = () => load(() => tiles, (s) => (tiles = s), () => urls!.model)
+
+/**
+ * Which way the models ended up running. ONNX Runtime skips a backend that fails to start and goes on with the
+ * next one listed, silently; its WebGPU device exists only if that backend started. (The typings say a promise;
+ * 1.31 gives the device itself. Either is accepted, and one that never settles counts as no device.)
+ */
+async function provider(): Promise<VisionReady['provider']> {
+  const { o } = await tilesModel()
+  const gpu = o.env.webgpu as { device?: unknown } | undefined
+  if (!gpu?.device) return 'wasm'
+  const device = await Promise.race([Promise.resolve(gpu.device).catch(() => null), new Promise((r) => setTimeout(r, 200, null))])
+  return device ? 'webgpu' : 'wasm'
+}
+
+/** Model run time not yet reported to the page (sent with the next reply). */
+let runMs = 0
+async function run(m: Model, feeds: Parameters<Model['session']['run']>[0]) {
+  const t = performance.now()
+  const out = await m.session.run(feeds)
+  runMs += performance.now() - t
+  return out
+}
 
 /** The trained page detector (training/train_detector.py), run with the same ORT build as the recognizer. */
 async function runDetector(rgba: Uint8ClampedArray) {
-  const o = await ort()
-  const session = await detectorSession()
+  const m = await detectorModel()
   const page = new Float32Array(DET_W * DET_H)
   for (let i = 0; i < page.length; i++) {
     page[i] = (0.299 * rgba[4 * i] + 0.587 * rgba[4 * i + 1] + 0.114 * rgba[4 * i + 2]) / 255
   }
-  const out = await session.run({ page: new o.Tensor('float32', page, [1, 1, DET_H, DET_W]) })
+  const out = await run(m, { page: new m.o.Tensor('float32', page, [1, 1, DET_H, DET_W]) })
   return decodeDetections(out.heat.data as Float32Array, out.size.data as Float32Array, out.offset.data as Float32Array)
 }
 
 /** fenshot's tile classifier format: 64 tiles of 32x32 in, 13 class probabilities each out. */
 async function classifier(gray: GrayImage): Promise<TileClassifier> {
-  const o = await ort()
-  const session = await tilesSession()
+  const m = await tilesModel()
   return async (c) => {
-    const out = await session.run({ tiles: new o.Tensor('float32', extractTiles(gray, c), [64, 1024]) })
+    const out = await run(m, { tiles: new m.o.Tensor('float32', extractTiles(gray, c), [64, 1024]) })
     return probsToPlacement(out.probs.data as Float32Array)
   }
 }
@@ -163,19 +231,23 @@ self.onmessage = async (e: MessageEvent<VisionRequest>) => {
   if (msg.type === 'init') {
     urls = msg.urls
     // Load both models now, before the first page arrives (errors surface on first use).
-    void Promise.all([detectorSession(), tilesSession()])
-      .catch(() => undefined)
-      .then(() => self.postMessage({ ready: true }))
+    void Promise.all([detectorModel(), tilesModel()])
+      .then(provider)
+      .catch((): VisionReady['provider'] => 'wasm')
+      .then((p) => self.postMessage({ ready: true, provider: p } satisfies VisionReady))
     return
+  }
+  const reply = (result: unknown) => {
+    self.postMessage({ id: msg.id, result, ms: runMs })
+    runMs = 0
   }
   try {
     if (msg.type === 'detectModel') {
-      self.postMessage({ id: msg.id, result: await runDetector(msg.rgba) })
+      reply(await runDetector(msg.rgba))
     } else if (msg.type === 'detect') {
-      const gray = rgbaToGray(msg.rgba, msg.width, msg.height)
-      self.postMessage({ id: msg.id, result: findBoardRects(gray) })
+      reply(findBoardRects(rgbaToGray(msg.rgba, msg.width, msg.height)))
     } else {
-      self.postMessage({ id: msg.id, result: await recognizeDiagram(msg.image, msg.labelOrientation, msg.hint) })
+      reply(await recognizeDiagram(msg.image, msg.labelOrientation, msg.hint))
     }
   } catch (err) {
     self.postMessage({ id: msg.id, error: String(err) })

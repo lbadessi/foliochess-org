@@ -1,6 +1,6 @@
 // Copies runtime assets that must be served as static files into public/vendor.
 // Runs automatically after `npm install` (see package.json "postinstall").
-import { cpSync, mkdirSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,12 +19,23 @@ const files = [
   // ONNX Runtime Web wasm pair.
   ["onnxruntime-web/dist/ort-wasm-simd-threaded.mjs", "ort/ort-wasm-simd-threaded.mjs"],
   ["onnxruntime-web/dist/ort-wasm-simd-threaded.wasm", "ort/ort-wasm-simd-threaded.wasm"],
+  // Its WebGPU build's loader (used with ?gpu=1; see src/recognition/vision.worker.ts).
+  ["onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs", "ort/ort-wasm-simd-threaded.asyncify.mjs"],
 ];
 
 for (const [from, to] of files) {
   const dest = join(out, to);
   mkdirSync(dirname(dest), { recursive: true });
   cpSync(join(nm, from), dest);
+}
+
+// The WebGPU build's wasm is 27 MiB, over the host's 25 MiB limit per file (Cloudflare): it ships in parts,
+// which the vision worker joins (GPU_WASM_PARTS there must match).
+const GPU_WASM_PARTS = 2;
+const gpuWasm = readFileSync(join(nm, "onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm"));
+const part = Math.ceil(gpuWasm.length / GPU_WASM_PARTS);
+for (let i = 0; i < GPU_WASM_PARTS; i++) {
+  writeFileSync(join(out, `ort/ort-wasm-simd-threaded.asyncify.wasm.${i}`), gpuWasm.subarray(i * part, (i + 1) * part));
 }
 // pdf.js decoders and data (Apache-2.0, plus BSD/MIT decoder licenses shipped alongside):
 // wasm/ decodes scanned-book images (CCITT fax, JBIG2, JPEG 2000); cmaps/ and
