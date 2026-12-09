@@ -72,17 +72,16 @@ export function nextMove(a: Attempt): { san: string; from: Square; to: Square; p
 }
 
 /**
- * The solver moves a piece from `from` to `to`. A pawn reaching the last rank becomes what the book's move promotes
- * to when the squares are the book's (so an underpromotion can be played), else a queen.
+ * The solver moves a piece from `from` to `to`. A pawn reaching the last rank becomes the piece the solver picked:
+ * never a queen by default, and the wrong piece is a wrong move (without one the move is not played at all).
  */
 export function tryMove(a: Attempt, from: string, to: string, promotion?: string): MoveResult {
   if (turnOf(a) !== 'solver') return { kind: 'locked' }
   const g = positionAt(a)
   const want = nextMove(a)!
-  const promo = want.from === from && want.to === to ? want.promotion : promotion
   let san: string
   try {
-    san = g.move({ from, to, promotion: promo ?? 'q' }).san
+    san = g.move({ from, to, promotion }).san
   } catch {
     return { kind: 'illegal' }
   }

@@ -15,6 +15,8 @@ import { bestArrow, useEngineLines } from '../analysis/engineLines'
 import { EvalBar } from '../analysis/EvalBar'
 import { AutoFlipSwitch, FLIP_LOCKED } from '../analysis/AutoFlipSwitch'
 import { orientationFor, useAutoFlip } from '../chess/autoFlip'
+import { needsPromotion, type PendingPromotion, type PromotionPiece } from '../chess/promotion'
+import { PromotionPicker } from '../analysis/PromotionPicker'
 import { getPuzzleProgress, putPuzzleProgress, type PuzzleProgress, type PuzzleRecord } from '../storage/db'
 import './puzzles.css'
 
@@ -366,18 +368,23 @@ function Trainer({ puzzle, record, flipped, onFlip, onRecord, onNext, onPrev, on
     view(ply + 1, line[ply] === san ? line : [...line.slice(0, ply), san])
   }
 
-  function move(from: Square, to: Square): boolean {
+  function move(from: Square, to: Square, promotion?: PromotionPiece): boolean {
     setSelected(null)
     if (!canMove) return false
+    // A pawn reaching its last rank: the reader picks the piece first (nothing is played, or judged, until then).
+    if (!promotion && needsPromotion(game, from, to)) {
+      setPromo({ fen, from, to })
+      return false
+    }
     if (analyzing) {
       try {
-        play(new Chess(fen).move({ from, to, promotion: 'q' }).san)
+        play(new Chess(fen).move({ from, to, promotion }).san)
         return true
       } catch {
         return false
       }
     }
-    const r = tryMove(attempt, from, to)
+    const r = tryMove(attempt, from, to, promotion)
     if (r.kind === 'illegal' || r.kind === 'locked') return false
     setHintSq(null)
     if (r.kind === 'wrong') {
@@ -397,6 +404,9 @@ function Trainer({ puzzle, record, flipped, onFlip, onRecord, onNext, onPrev, on
   // The board picks a piece up on every press of the mouse, so a click on a piece is a pick-up, a drop on its own
   // square, then the click: the pick-up selects it (see onPieceDrag), and the click that follows must not undo that.
   const pressed = useRef<Square | null>(null)
+  // A promotion waiting for the reader's piece, only on the position it was tried on.
+  const [promo, setPromo] = useState<PendingPromotion | null>(null)
+  const promoting = canMove && promo?.fen === fen ? promo : null
   function onPieceDrag({ square }: { square: string | null }) {
     const sq = square as Square | null
     pressed.current = sq !== selected ? sq : null
@@ -483,6 +493,18 @@ function Trainer({ puzzle, record, flipped, onFlip, onRecord, onNext, onPrev, on
               lightSquareNotationStyle: { color: '#b58863' },
             }}
           />
+          {promoting && (
+            <PromotionPicker
+              to={promoting.to}
+              color={game.turn()}
+              orientation={orientation}
+              onPick={(p) => {
+                setPromo(null)
+                move(promoting.from, promoting.to, p)
+              }}
+              onCancel={() => setPromo(null)}
+            />
+          )}
         </div>
       </div>
 

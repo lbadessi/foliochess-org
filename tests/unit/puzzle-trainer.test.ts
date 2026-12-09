@@ -63,9 +63,10 @@ test('hint names the piece and its square, not where it goes', () => {
   assert.deepEqual([h.square, h.piece, h.attempt.hints], ['d1', 'queen', 1])
 })
 
-test('an underpromotion the book gives is played as printed', () => {
+test('an underpromotion the book gives is right only when the solver picks that piece', () => {
   const a = startAttempt('8/5P1k/8/8/8/8/8/6K1 w - - 0 1', ['f8=N+'])
-  const r = tryMove(a, 'f7', 'f8', 'q')
+  assert.equal(tryMove(a, 'f7', 'f8', 'q').kind, 'wrong')
+  const r = tryMove(a, 'f7', 'f8', 'n')
   assert.equal(r.kind === 'correct' && r.san, 'f8=N+')
 })
 

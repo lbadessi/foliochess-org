@@ -14,6 +14,8 @@ import type { Orientation, Side } from '../chess/types'
 import { EvalBar } from './EvalBar'
 import { AutoFlipSwitch, FLIP_LOCKED } from './AutoFlipSwitch'
 import { orientationFor, useAutoFlip } from '../chess/autoFlip'
+import { needsPromotion, type PendingPromotion, type PromotionPiece } from '../chess/promotion'
+import { PromotionPicker } from './PromotionPicker'
 import { exportGameToLichess, lichessAnalysisUrl } from './lichess'
 import './analysis.css'
 
@@ -123,6 +125,9 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   // The piece clicked (or being dragged) to see where it can go: only ever on the position it was picked on.
   const [pick, setPick] = useState<{ fen: string; square: Square } | null>(null)
   const selected = mode === 'analyze' && pick?.fen === fen ? pick.square : null
+  // A pawn moved to its last rank waits here for the reader's piece; any other position shown drops it.
+  const [promo, setPromo] = useState<PendingPromotion | null>(null)
+  const promoting = mode === 'analyze' && promo?.fen === fen ? promo : null
   // A press on a piece picks it up (and selects it); the click that ends the press must not drop it again.
   const pressed = useRef<Square | null>(null)
   function onPieceDrag({ square }: { square: string | null }) {
@@ -179,11 +184,18 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
     }
     if (!game || !targetSquare || targetSquare === sourceSquare) return false
     pressed.current = null
-    const g = new Chess(game.fen())
+    return tryPlay(sourceSquare as Square, targetSquare as Square)
+  }
+
+  /** Plays `from` → `to` if it is legal; a promotion first asks which piece (the board is unchanged until then). */
+  function tryPlay(from: Square, to: Square, promotion?: PromotionPiece): boolean {
+    if (!game) return false
+    if (!promotion && needsPromotion(game, from, to)) {
+      setPromo({ fen, from, to })
+      return false
+    }
     try {
-      const isPawn = piece.pieceType[1] === 'P'
-      const promo = isPawn && (targetSquare[1] === '8' || targetSquare[1] === '1')
-      play(g.move({ from: sourceSquare as Square, to: targetSquare as Square, promotion: promo ? 'q' : undefined }).san)
+      play(new Chess(fen).move({ from, to, promotion }).san)
       return true
     } catch {
       return false
@@ -200,7 +212,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
       if (justPicked) return
       if (selected && targets(game, selected).some((t) => t.square === sq)) {
         setPick(null)
-        play(new Chess(fen).move({ from: selected, to: sq, promotion: 'q' }).san)
+        tryPlay(selected, sq)
         return
       }
       const own = game.get(sq)?.color === game.turn()
@@ -209,6 +221,8 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
     }
     const current = getSquare(placement, square)
     setPlacement(setSquare(placement, square, current === brush ? null : brush))
+    // A new position: the moves played from the old one go (as when a piece is dragged).
+    resetLine()
   }
 
   function resetLine() {
@@ -252,7 +266,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
     setExported(await exportGameToLichess(bookGame.pgn))
   }
 
-  const moveList = game || line.length ? numbered(new Chess(startFen).fen(), line) : []
+  const moveList = game || line.length ? numbered(startFen, line) : []
 
   return (
     <div className="analysis">
@@ -311,6 +325,18 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
               lightSquareNotationStyle: { color: '#b58863' },
             }}
           />
+          {promoting && game && (
+            <PromotionPicker
+              to={promoting.to}
+              color={game.turn()}
+              orientation={shown}
+              onPick={(p) => {
+                setPromo(null)
+                tryPlay(promoting.from, promoting.to, p)
+              }}
+              onCancel={() => setPromo(null)}
+            />
+          )}
         </div>
       </div>
 
@@ -370,10 +396,10 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
             )}
           </p>
           <div className="toolbar">
-            <button onClick={() => { setPlacement(flipPlacement(placement)); setOrientation(orientation === 'white' ? 'black' : 'white') }} title="The diagram was read upside down">
+            <button onClick={() => { setPlacement(flipPlacement(placement)); setOrientation(orientation === 'white' ? 'black' : 'white'); resetLine() }} title="The diagram was read upside down">
               ↻ Rotate position 180°
             </button>
-            <button onClick={() => setPlacement('8/8/8/8/8/8/8/8')}>Clear</button>
+            <button onClick={() => { setPlacement('8/8/8/8/8/8/8/8'); resetLine() }}>Clear</button>
             <button onClick={() => { setPlacement(props.placement); setSide(props.sideToMove); setOrientation(props.orientation) }} disabled={!dirty}>
               Undo changes
             </button>
