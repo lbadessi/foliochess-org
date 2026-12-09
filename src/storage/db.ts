@@ -78,8 +78,27 @@ async function guarded<T>(write: () => Promise<T>): Promise<T> {
 
 let dbPromise: Promise<IDBPDatabase<ReaderDB>> | null = null
 
+// A new version of the site upgrades the database, and the browser waits for every other tab to let go of the old
+// one first: with no word, every read and write in this tab waits too. Tabs running this code let go when asked
+// (blocking); a tab of an older site may not, so the reader is told to close or reload it (blocked).
+let blocked = false
+const blockedListeners = new Set<(blocked: boolean) => void>()
+function setBlocked(next: boolean) {
+  if (next === blocked) return
+  blocked = next
+  blockedListeners.forEach((l) => l(blocked))
+}
+
+/** Tells `listener` whenever the database is (or no longer is) waiting for another tab of the site to close. */
+export function onStorageBlocked(listener: (blocked: boolean) => void): () => void {
+  blockedListeners.add(listener)
+  listener(blocked)
+  return () => blockedListeners.delete(listener)
+}
+
 function db() {
-  dbPromise ??= openDB<ReaderDB>('chess-ebook-reader', 2, {
+  if (dbPromise) return dbPromise
+  const opening = openDB<ReaderDB>('chess-ebook-reader', 2, {
     upgrade(d, oldVersion) {
       if (oldVersion < 1) {
         d.createObjectStore('books', { keyPath: 'hash' })
@@ -88,8 +107,21 @@ function db() {
       }
       if (oldVersion < 2) d.createObjectStore('puzzles', { keyPath: 'bookHash' })
     },
+    blocked: () => setBlocked(true),
+    // A newer version of the site, in another tab, needs the database: close it here (opened again on next use).
+    blocking: () => {
+      if (dbPromise === opening) dbPromise = null
+      opening.then((d) => d.close())
+    },
+    terminated: () => {
+      if (dbPromise === opening) dbPromise = null
+    },
   })
-  return dbPromise
+  dbPromise = opening
+  opening.then(() => setBlocked(false), () => {
+    if (dbPromise === opening) dbPromise = null
+  })
+  return opening
 }
 
 export async function hashFile(file: Blob): Promise<string> {

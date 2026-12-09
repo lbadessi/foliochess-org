@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Library } from './library/Library'
 import { BookView } from './BookView'
 import { InfoPage, type InfoPageName } from './info/InfoPage'
+import { onStorageBlocked } from './storage/db'
 
 // Minimal hash routing so the back button and reloads work on any static host:
 //   #/            library
@@ -38,16 +39,35 @@ export default function App() {
     return () => window.removeEventListener('hashchange', on)
   }, [])
 
-  if (page) return <InfoPage key={hash} name={page} />
-  if (book)
-    return (
-      <BookView
-        key={book}
-        bookHash={book}
-        mode={mode}
-        onMode={(m) => (location.hash = `#/book/${book}${m === 'puzzles' ? '/puzzles' : ''}`)}
-        onExit={() => (location.hash = '#/')}
-      />
-    )
-  return <Library onOpen={(h) => (location.hash = `#/book/${h}`)} />
+  const content = page ? (
+    <InfoPage key={hash} name={page} />
+  ) : book ? (
+    <BookView
+      key={book}
+      bookHash={book}
+      mode={mode}
+      onMode={(m) => (location.hash = `#/book/${book}${m === 'puzzles' ? '/puzzles' : ''}`)}
+      onExit={() => (location.hash = '#/')}
+    />
+  ) : (
+    <Library onOpen={(h) => (location.hash = `#/book/${h}`)} />
+  )
+  return (
+    <>
+      <StorageBlocked />
+      {content}
+    </>
+  )
+}
+
+/** Shown while the site's storage waits for an older FolioChess tab to close (a new version updates it). */
+function StorageBlocked() {
+  const [blocked, setBlocked] = useState(false)
+  useEffect(() => onStorageBlocked(setBlocked), [])
+  if (!blocked) return null
+  return (
+    <div className="storage-blocked" role="alert">
+      FolioChess was updated. Close or reload your other FolioChess tabs to continue; this tab carries on by itself.
+    </div>
+  )
 }

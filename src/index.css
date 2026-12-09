@@ -117,3 +117,5 @@ body.resizing * { cursor: col-resize !important; }
   .topbar-tools button { white-space: nowrap; }
   .topbar .title { display: none; }
 }
+/* A newer version of the site waits for an older tab to let go of the storage. */
+.storage-blocked { position: fixed; top: 0; left: 0; right: 0; z-index: 100; padding: 10px 16px; background: #fff7df; color: #5b4500; border-bottom: 1px solid #e8cf8a; font-size: .95rem; text-align: center; }
