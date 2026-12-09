@@ -3,6 +3,7 @@ import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import type { NormRect, Orientation } from '../chess/types'
+import { timed } from './scanprof'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -49,12 +50,12 @@ export async function cropRegion(
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   // Shift the page so the region lands at the canvas origin.
-  await page.render({
+  await timed('pdf.render.crop', page.render({
     canvas,
     canvasContext: ctx,
     viewport: vp,
     transform: [1, 0, 0, 1, -x0, -y0],
-  }).promise
+  }).promise)
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height)
   canvas.width = canvas.height = 0
   const region = { x: x0 / vp.width, y: y0 / vp.height, w: (x1 - x0) / vp.width, h: (y1 - y0) / vp.height }
@@ -85,7 +86,7 @@ function textBits(page: PDFPageProxy): Promise<TextBit[]> {
 
 async function readTextBits(page: PDFPageProxy): Promise<TextBit[]> {
   const vp = page.getViewport({ scale: 1 })
-  const content = await page.getTextContent()
+  const content = await timed('pdf.getTextContent', page.getTextContent())
   const bits: TextBit[] = []
   for (const item of content.items) {
     if (!('str' in item) || !item.str.trim()) continue

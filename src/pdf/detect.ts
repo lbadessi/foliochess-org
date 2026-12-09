@@ -10,6 +10,7 @@ import type { NormRect } from '../chess/types'
 import { detectInWorker, detectModelInWorker } from '../recognition/vision'
 import { DET_H, DET_W } from './detect-model'
 import { overlaps } from './detect-core'
+import { timed } from './scanprof'
 
 export { overlaps }
 
@@ -34,7 +35,7 @@ export async function findDiagramRects(page: PDFPageProxy, thorough = false): Pr
   return found
 }
 
-async function render(page: PDFPageProxy, scale: number, width: number, height: number) {
+async function render(page: PDFPageProxy, scale: number, width: number, height: number, key: string) {
   const vp = page.getViewport({ scale })
   const canvas = document.createElement('canvas')
   canvas.width = width
@@ -42,7 +43,7 @@ async function render(page: PDFPageProxy, scale: number, width: number, height: 
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, width, height)
-  await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise
+  await timed(key, page.render({ canvas, canvasContext: ctx, viewport: vp }).promise)
   const img = ctx.getImageData(0, 0, width, height)
   canvas.width = canvas.height = 0
   return { img, vp }
@@ -52,10 +53,10 @@ async function model(page: PDFPageProxy): Promise<NormRect[]> {
   const base = page.getViewport({ scale: 1 })
   // Fit the page into the detector input at the top-left; the rest stays white.
   const s = Math.min(DET_W / base.width, DET_H / base.height)
-  const { img } = await render(page, s, DET_W, DET_H)
+  const { img } = await render(page, s, DET_W, DET_H, 'pdf.render.detector')
   const pw = base.width * s
   const ph = base.height * s
-  return (await detectModelInWorker(img)).map(([x0, y0, x1, y1]) => {
+  return (await timed('vision.detector', detectModelInWorker(img))).map(([x0, y0, x1, y1]) => {
     // The detector boxes the 8x8 squares; add room for the frame and labels.
     // The recognizer finds the exact board inside, and the hit-box snaps to it.
     const m = 0.2 * (x1 - x0)
@@ -68,8 +69,8 @@ export async function classic(page: PDFPageProxy): Promise<NormRect[]> {
   const base = page.getViewport({ scale: 1 })
   // About 1100px tall: diagram squares land around 15-30px, enough for the finder.
   const scale = 1100 / base.height
-  const { img } = await render(page, scale, Math.round(base.width * scale), 1100)
-  return detectInWorker(img)
+  const { img } = await render(page, scale, Math.round(base.width * scale), 1100, 'pdf.render.classic')
+  return timed('vision.classic', detectInWorker(img))
 }
 
 function clamp(r: NormRect): NormRect {

@@ -2,6 +2,7 @@
 // (src/recognition/side-marker.ts does the looking).
 import type { PDFPageProxy } from './pdf'
 import type { MarkerReading, NormRect } from '../chess/types'
+import { timed } from './scanprof'
 import { findSideMarkers, toGray, type MarkerSearch } from '../recognition/side-marker'
 
 /** About this many pixels per board square: enough for a marker a third of a square wide (see side-marker.ts). */
@@ -28,7 +29,7 @@ export async function readSideMarkers(page: PDFPageProxy, boards: NormRect[]): P
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
-  await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise
+  await timed('pdf.render.markers', page.render({ canvas, canvasContext: ctx, viewport: vp }).promise)
   const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height)
   canvas.width = canvas.height = 0
   const gray = toGray(data, width, height)

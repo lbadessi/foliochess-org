@@ -8,6 +8,7 @@ import { PanelDivider } from '../PanelDivider'
 import { usePanelWidth } from '../usePanelWidth'
 import { recognizeDiagram, warmUpRecognizer } from '../recognition/recognizer'
 import { VISION_LANES } from '../recognition/vision'
+import { timed } from './scanprof'
 import { settled, settleSide, sideFromCaption, sideNote, withMarker } from '../chess/position'
 import type { Diagram, NormRect } from '../chess/types'
 import { buildPageText, markNotation, placeDiagrams } from './textlayer'
@@ -285,7 +286,7 @@ export function Reader({ bookHash, mode, onMode, onExit }: Props) {
           }
         })()
       : null
-    const read = await recognizeDiagram(image, labels, hint)
+    const read = await timed('vision.recognize', recognizeDiagram(image, labels, hint))
     // The board's 8x8 squares on the page: where the recognizer found them, else the box itself (side-to-move
     // markers are looked for beside them).
     const board = read?.box
@@ -370,7 +371,7 @@ export function Reader({ bookHash, mode, onMode, onExit }: Props) {
   /** Find and read every diagram on one page; returns how many were added. */
   async function scanOne(pageNumber: number, thorough = false): Promise<number> {
     if (!doc) return 0
-    const page = await doc.getPage(pageNumber)
+    const page = await timed('pdf.getPage', doc.getPage(pageNumber))
     const onPage = () => diagramsRef.current.filter((x) => x.page === pageNumber)
     const rects = (await findDiagramRects(page, thorough)).filter((r) => !onPage().some((k) => overlaps(k.rect, r)))
     let second: NormRect[] | null = null

@@ -78,8 +78,8 @@ with sync_playwright() as p:
         t = pg.evaluate('window.__t')
         moves = pg.evaluate('({ ms: window.__moves.ms, linked: window.__moves.linked, unplayable: window.__moves.unplayable })')
         vision = pg.evaluate('window.__vision || null')
-        prof = pg.evaluate('window.__prof || null')
-        if prof: print({k: [round(v[0]), v[1]] for k, v in prof.items()})
+        prof = pg.evaluate('window.__scanProf || null')
+        if prof: prof = {k: [round(v[0]), v[1]] for k, v in sorted(prof.items())}
         diagrams = sorted(pg.evaluate(DIAGRAMS), key=lambda d: (d['page'], d['rect']['y'], d['rect']['x']))
         c, steps = t['click'], t['steps']
         first_step = next((s for s in steps if s[0] >= 2), None)
@@ -93,6 +93,7 @@ with sync_playwright() as p:
             'pages': steps[-1][0] if steps else None,
             'moves': moves,
             'vision': vision,
+            'prof': prof,
             'diagrams': len(diagrams),
         }
         r['perPage'] = round(r['scan'] / max(1, (r['pages'] or 1) - 1), 3)
