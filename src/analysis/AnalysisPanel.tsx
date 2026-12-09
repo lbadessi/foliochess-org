@@ -253,7 +253,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   const squareStyles: Record<string, React.CSSProperties> = mode === 'analyze' && game ? squareMarks(game, { selected, lastMove }) : {}
   if (mode === 'edit' && props.confidences && placement === props.placement) {
     props.confidences.forEach((c, i) => {
-      if (c < 0.7) squareStyles[squareName(i)] = { boxShadow: 'inset 0 0 0 3px #e8a317' }
+      if (c < 0.7) squareStyles[squareName(i)] = { boxShadow: 'inset 0 0 0 3px var(--board-mark-doubtful)' }
     })
   }
 
@@ -333,10 +333,10 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
               squareStyles,
               arrows,
               animationDurationInMs: 150,
-              darkSquareStyle: { backgroundColor: '#b58863' },
-              lightSquareStyle: { backgroundColor: '#f0d9b5' },
-              darkSquareNotationStyle: { color: '#f0d9b5' },
-              lightSquareNotationStyle: { color: '#b58863' },
+              darkSquareStyle: { backgroundColor: 'var(--board-dark)' },
+              lightSquareStyle: { backgroundColor: 'var(--board-light)' },
+              darkSquareNotationStyle: { color: 'var(--board-light)' },
+              lightSquareNotationStyle: { color: 'var(--board-dark)' },
             }}
           />
           {promoting && game && (

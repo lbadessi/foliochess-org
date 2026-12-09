@@ -209,10 +209,10 @@ function UnplayableBoard({ puzzle, problem, flipped, onFlip, onNext, onPrev, onS
               position: puzzle.diagram.placement,
               boardOrientation: orientationFor(auto, side, (side === 'w') !== flipped ? 'white' : 'black', flipped),
               allowDragging: false,
-              darkSquareStyle: { backgroundColor: '#b58863' },
-              lightSquareStyle: { backgroundColor: '#f0d9b5' },
-              darkSquareNotationStyle: { color: '#f0d9b5' },
-              lightSquareNotationStyle: { color: '#b58863' },
+              darkSquareStyle: { backgroundColor: 'var(--board-dark)' },
+              lightSquareStyle: { backgroundColor: 'var(--board-light)' },
+              darkSquareNotationStyle: { color: 'var(--board-light)' },
+              lightSquareNotationStyle: { color: 'var(--board-dark)' },
             }}
           />
         </div>
@@ -462,8 +462,8 @@ function Trainer({ puzzle, record, flipped, onFlip, onRecord, onNext, onPrev, on
   }
 
   const styles = squareMarks(game, { selected, lastMove })
-  if (hintSq) styles[hintSq] = { ...styles[hintSq], boxShadow: 'inset 0 0 0 4px #d29b2a' }
-  if (wrongSq) styles[wrongSq] = { background: 'rgba(200, 60, 50, .5)' }
+  if (hintSq) styles[hintSq] = { ...styles[hintSq], boxShadow: 'inset 0 0 0 4px var(--board-mark-hint)' }
+  if (wrongSq) styles[wrongSq] = { background: 'var(--board-mark-wrong)' }
 
   const solvedHere = done && !attempt.revealed
   // Where the board is against the book's line: on it up to `ply`, or a line of the reader's own from `branch` on.
@@ -490,10 +490,10 @@ function Trainer({ puzzle, record, flipped, onFlip, onRecord, onNext, onPrev, on
               squareStyles: styles,
               arrows: analyzing && engine.on ? bestArrow(engine.lines) : [],
               animationDurationInMs: 200,
-              darkSquareStyle: { backgroundColor: '#b58863' },
-              lightSquareStyle: { backgroundColor: '#f0d9b5' },
-              darkSquareNotationStyle: { color: '#f0d9b5' },
-              lightSquareNotationStyle: { color: '#b58863' },
+              darkSquareStyle: { backgroundColor: 'var(--board-dark)' },
+              lightSquareStyle: { backgroundColor: 'var(--board-light)' },
+              darkSquareNotationStyle: { color: 'var(--board-light)' },
+              lightSquareNotationStyle: { color: 'var(--board-dark)' },
             }}
           />
           {promoting && (

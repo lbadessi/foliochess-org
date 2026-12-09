@@ -1,0 +1,216 @@
+/* Design tokens: every colour, font, size, spacing, radius and shadow the app's CSS uses.
+   The rest of the CSS refers to these; to change the look, change them here.
+   The values reproduce the look as it was when they were collected, so some scales (text sizes, radii) still have
+   in-between steps the old CSS used. */
+:root {
+  /* App surfaces and text */
+  --color-bg: #f4f1ea;
+  --color-surface: #fff;
+  --color-ink: #1d1d1f;
+  --color-muted: #6b6b70;
+  --color-line: #d9d4c7;
+  --color-accent: #2f6f4f;
+  --color-accent-ink: #fff;
+  --color-warn: #b26a00;
+  --color-danger: #b3261e;
+
+  /* Notices (the "book processed" hint, the storage warning) */
+  --color-notice-bg: #fff7df;
+  --color-notice-ink: #5b4500;
+  --color-notice-line: #e8cf8a;
+
+  /* PDF pages and what is drawn over them */
+  --color-page: #fff;
+  --color-page-loading: #999;
+  --color-progress-fill: rgba(47, 111, 79, .15);
+  --color-hitbox-hover-line: rgba(47, 111, 79, .6);
+  --color-hitbox-hover-fill: rgba(47, 111, 79, .06);
+  --color-hitbox-active-fill: rgba(47, 111, 79, .08);
+  --color-hitbox-doubtful: rgba(232, 163, 23, .55);
+  --color-text-selection: rgba(47, 111, 79, .3);
+  --color-select-fill: rgba(47, 111, 79, .1);
+  --color-select-veil: rgba(255, 255, 255, .6);
+
+  /* Clickable moves in the book: PDF text layer, then EPUB text */
+  --color-move-line: rgba(47, 111, 79, .6);
+  --color-move-hover: rgba(47, 111, 79, .15);
+  --color-move-current: rgba(47, 111, 79, .3);
+  --color-move-line-reading: rgba(47, 111, 79, .45);
+  --color-move-hover-reading: rgba(47, 111, 79, .12);
+  --color-move-current-reading: rgba(47, 111, 79, .28);
+  --color-move-bad: rgba(180, 60, 40, .55);
+
+  /* EPUB reading column */
+  --color-reading-bg: #f4efe6;
+  --color-reading-paper: #fff;
+  --color-reading-ink: #2a2118;
+  --color-reading-rule: #e6dccb;
+  --color-reading-link: #2f6f4f;
+  --color-field-bg: #fff;
+
+  /* Analysis panel */
+  --color-switch-off: #9a9a9f;
+  --color-switch-knob: #fff;
+  --color-evalbar-black: #3a3a3a;
+  --color-evalbar-white: #f2f2f2;
+  --color-evalbar-on-white: #222;
+  --color-evalbar-on-black: #eee;
+
+  /* Board */
+  --board-light: #f0d9b5;
+  --board-dark: #b58863;
+  --board-mark-selected: rgba(110, 140, 60, .62);
+  --board-mark-last-from: rgba(222, 186, 96, .42);
+  --board-mark-last-to: rgba(214, 170, 70, .58);
+  --board-mark-target: rgba(70, 92, 40, .42);
+  --board-mark-hint: #d29b2a;
+  --board-mark-wrong: rgba(200, 60, 50, .5);
+  --board-mark-doubtful: #e8a317;
+  --board-promotion-veil: rgba(0, 0, 0, .35);
+  --board-promotion-choice: #fff;
+  --board-promotion-choice-edge: #b0b0b0;
+  --board-promotion-hover: #f0d9b5;
+  --board-promotion-hover-edge: #d49b4f;
+
+  /* Puzzles */
+  --color-gold: #b8860b;
+  --color-gold-soft: #fbf1d6;
+  --color-gold-ink: #6b4a00;
+  --color-wrong-bg: rgba(179, 38, 30, .1);
+  --color-good-bg: rgba(47, 111, 79, .1);
+  --color-review: #d97a2b;
+  --color-seen: #8a7fd0;
+  --color-side-white: #fff;
+  --color-side-black: #222;
+  --color-side-edge: #555;
+
+  /* Home and info pages (always dark) */
+  --color-home-bg: #1c1915;
+  --color-home-ink: #f3ece0;
+  --color-home-gold: #ecd3a8;
+  --color-home-gold-hover: #f4e2c1;
+  --color-home-on-gold: #2a2118;
+  --color-home-muted: #a69d90;
+  --color-home-soft: #cfc6b8;
+  --color-home-soft-2: #d6cdbf;
+  --color-home-body: #ddd4c6;
+  --color-home-card: rgba(32, 28, 24, .92);
+  --color-home-line: rgba(236, 211, 168, .16);
+  --color-home-dash: rgba(236, 211, 168, .35);
+  --color-home-glass: rgba(28, 25, 21, .55);
+  --color-home-glass-2: rgba(28, 25, 21, .6);
+  --color-home-fade-1: rgba(28, 25, 21, .55);
+  --color-home-fade-2: rgba(28, 25, 21, .15);
+  --color-home-fade-3: rgba(28, 25, 21, .25);
+  --color-home-square-light: #6b5440;
+  --color-home-square-dark: #2a241e;
+  --color-home-corner: rgba(255, 255, 255, .06);
+  --color-home-track: rgba(255, 255, 255, .1);
+  --color-home-danger: #e6837a;
+  --color-home-warn: #f0b48c;
+
+  /* Fonts */
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-home: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-reading: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* Text sizes, smallest first */
+  --text-1: 9px;       /* eval bar label */
+  --text-2: .68rem;
+  --text-3: 10.5px;    /* home: pills, meta, footer */
+  --text-4: 11px;
+  --text-5: .75rem;
+  --text-6: 12px;
+  --text-7: .78rem;
+  --text-8: .8rem;
+  --text-9: .82rem;
+  --text-10: .85rem;   /* .small */
+  --text-11: .86rem;
+  --text-12: .88rem;
+  --text-13: .9rem;
+  --text-14: .92rem;
+  --text-15: .95rem;
+  --text-16: .98rem;
+  --text-17: 1rem;
+  --text-18: 1.02rem;
+  --text-19: 1.05rem;
+  --text-20: 1.1rem;
+  --text-21: 1.15rem;
+  --text-22: 1.25rem;
+  --text-23: 1.35rem;
+  --text-24: 1.6rem;
+  --text-25: 19px;     /* brand glyph */
+  --text-display: clamp(2.4rem, 6.6vw, 4.1rem);
+  --text-title: clamp(2rem, 5vw, 2.8rem);
+
+  /* Reading typography (EPUB text) */
+  --reading-size: 100%;
+  --reading-leading: 1.6;
+  --reading-measure: 42rem;
+  --reading-paragraph-gap: .9em;
+
+  /* Spacing: --space-N is N × 2px */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-6: 12px;
+  --space-7: 14px;
+  --space-8: 16px;
+  --space-9: 18px;
+  --space-10: 20px;
+  --space-11: 22px;
+  --space-12: 24px;
+  --space-13: 26px;
+  --space-14: 28px;
+  --space-15: 30px;
+  --space-16: 32px;
+  --space-18: 36px;
+  --space-20: 40px;
+  --space-24: 48px;
+  --space-28: 56px;
+  --space-32: 64px;
+  --space-36: 72px;
+
+  /* Corner radii */
+  --radius-1: 2px;
+  --radius-2: 3px;
+  --radius-3: 4px;
+  --radius-4: 5px;
+  --radius-5: 6px;
+  --radius-6: 7px;
+  --radius-7: 8px;
+  --radius-8: 10px;
+  --radius-9: 12px;
+  --radius-10: 14px;
+  --radius-11: 16px;
+  --radius-pill: 999px;
+  --radius-round: 50%;
+
+  /* Shadows */
+  --shadow-page: 0 1px 4px rgba(0, 0, 0, .18);
+  --shadow-reading: 0 1px 4px rgba(0, 0, 0, .12);
+  --shadow-sheet: 0 -6px 24px rgba(0, 0, 0, .25);
+  --shadow-drawer: -6px 0 20px rgba(0, 0, 0, .12);
+  --shadow-board: 0 2px 10px rgba(0, 0, 0, .15);
+  --shadow-cover: 0 2px 8px rgba(0, 0, 0, .4);
+  --shadow-knob: 0 1px 2px rgba(0, 0, 0, .3);
+  --shadow-promotion: 0 1px 4px rgba(0, 0, 0, .5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #1b1c1e;
+    --color-surface: #26272a;
+    --color-ink: #ececec;
+    --color-muted: #a0a0a6;
+    --color-line: #3a3b3f;
+    --color-accent: #5fae86;
+    --color-accent-ink: #0d1f16;
+    --color-gold: #e0b44c;
+    --color-gold-soft: #3a3020;
+    --color-gold-ink: #f3d68c;
+  }
+}

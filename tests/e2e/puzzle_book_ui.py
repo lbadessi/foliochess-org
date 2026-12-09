@@ -86,7 +86,7 @@ def click_move(pg, a, b):
 
 MARKS_JS = '''() => Object.fromEntries([...document.querySelectorAll('.puzzle-board [data-square]')].map(s => {
     const o = [...s.querySelectorAll('div')].find(d => d.style.background)
-    return [s.dataset.square, o ? o.style.background : '']
+    return [s.dataset.square, o ? getComputedStyle(o).background : '']  // as drawn: the theme's colours filled in
 }).filter(([, bg]) => bg))'''
 PIECES_JS = '''() => Object.fromEntries([...document.querySelectorAll('.puzzle-board [data-square]')]
     .map(s => [s.dataset.square, s.querySelector('[data-piece]')?.dataset.piece]).filter(([, p]) => p))'''

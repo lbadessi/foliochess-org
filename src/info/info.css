@@ -1,25 +1,25 @@
 .info .home-inner { max-width: 760px; }
 .info a.brand { color: inherit; text-decoration: none; }
 .info a.pill { text-decoration: none; }
-.info a.pill:hover { color: var(--h-gold); }
-.info-body { padding: 48px 0 0; line-height: 1.6; color: #ddd4c6; }
-.info-body h1 { color: var(--h-ink); font-size: clamp(2rem, 5vw, 2.8rem); letter-spacing: -.03em; margin: 0 0 14px; line-height: 1.1; }
-.info-body h2 { color: var(--h-ink); font-size: 1.15rem; margin: 32px 0 8px; letter-spacing: -.01em; }
-.info-body a { color: var(--h-gold); }
-.info-body .lead { font-size: 1.25rem; color: var(--h-gold); font-weight: 700; margin: 0 0 18px; }
-.credits, .facts { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 10px; }
-.credits li, .facts li { background: var(--h-card); border: 1px solid var(--h-line); border-radius: 10px; padding: 12px 14px; }
-.credits p { margin: 4px 0 0; font-size: .92rem; }
-.credit-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font-weight: 700; }
-.credit-head a { color: var(--h-ink); }
-.license { font-size: 11px; color: var(--h-gold); border: 1px solid var(--h-line); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
-.facts strong { color: var(--h-ink); }
-.small-note { font-size: .82rem; color: var(--h-muted); }
-.contact-context { background: var(--h-card); border: 1px dashed var(--h-line); border-radius: 10px; padding: 10px 12px; font-size: .85rem; margin-top: 18px; }
-.contact-context span { color: var(--h-muted); }
-.contact-context pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-all; color: var(--h-ink); font-size: .8rem; }
-.contact-card { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin: 24px 0 16px; padding: 18px; background: var(--h-card); border: 1px solid var(--h-line); border-radius: 12px; }
+.info a.pill:hover { color: var(--color-home-gold); }
+.info-body { padding: var(--space-24) 0 0; line-height: 1.6; color: var(--color-home-body); }
+.info-body h1 { color: var(--color-home-ink); font-size: var(--text-title); letter-spacing: -.03em; margin: 0 0 var(--space-7); line-height: 1.1; }
+.info-body h2 { color: var(--color-home-ink); font-size: var(--text-21); margin: var(--space-16) 0 var(--space-4); letter-spacing: -.01em; }
+.info-body a { color: var(--color-home-gold); }
+.info-body .lead { font-size: var(--text-22); color: var(--color-home-gold); font-weight: 700; margin: 0 0 var(--space-9); }
+.credits, .facts { list-style: none; padding: 0; margin: var(--space-10) 0 0; display: grid; gap: var(--space-5); }
+.credits li, .facts li { background: var(--color-home-card); border: 1px solid var(--color-home-line); border-radius: var(--radius-8); padding: var(--space-6) var(--space-7); }
+.credits p { margin: var(--space-2) 0 0; font-size: var(--text-14); }
+.credit-head { display: flex; justify-content: space-between; gap: var(--space-5); align-items: baseline; font-weight: 700; }
+.credit-head a { color: var(--color-home-ink); }
+.license { font-size: var(--text-4); color: var(--color-home-gold); border: 1px solid var(--color-home-line); border-radius: var(--radius-pill); padding: 1px var(--space-4); white-space: nowrap; }
+.facts strong { color: var(--color-home-ink); }
+.small-note { font-size: var(--text-9); color: var(--color-home-muted); }
+.contact-context { background: var(--color-home-card); border: 1px dashed var(--color-home-line); border-radius: var(--radius-8); padding: var(--space-5) var(--space-6); font-size: var(--text-10); margin-top: var(--space-9); }
+.contact-context span { color: var(--color-home-muted); }
+.contact-context pre { margin: var(--space-3) 0 0; white-space: pre-wrap; word-break: break-all; color: var(--color-home-ink); font-size: var(--text-8); }
+.contact-card { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-9); margin: var(--space-12) 0 var(--space-8); padding: var(--space-9); background: var(--color-home-card); border: 1px solid var(--color-home-line); border-radius: var(--radius-9); }
 .contact-card .cta { text-decoration: none; }
-.contact-address { display: flex; align-items: center; gap: 10px; color: var(--h-ink); }
+.contact-address { display: flex; align-items: center; gap: var(--space-5); color: var(--color-home-ink); }
 .contact-address .pill { cursor: pointer; background: transparent; }
-.info-body .contact-card a.cta { color: #2a2118; }
+.info-body .contact-card a.cta { color: var(--color-home-on-gold); }

@@ -15,7 +15,7 @@ export function EvalBar({ line, orientation }: { line?: EngineLine; orientation:
         className="evalbar-white"
         style={{ height: `${white}%`, [flip ? 'top' : 'bottom']: 0 }}
       />
-      <span className="evalbar-label" style={{ [flip ? 'top' : 'bottom']: 2, color: white >= 50 ? '#222' : '#eee' }}>
+      <span className="evalbar-label" style={{ [flip ? 'top' : 'bottom']: 2, color: white >= 50 ? 'var(--color-evalbar-on-white)' : 'var(--color-evalbar-on-black)' }}>
         {line ? formatScore(line).replace('+', '') : ''}
       </span>
     </div>

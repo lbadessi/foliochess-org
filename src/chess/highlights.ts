@@ -5,14 +5,15 @@
 import { Chess, type Square } from 'chess.js'
 import type { CSSProperties } from 'react'
 
+// The colours are the theme's (src/theme.css).
 export const MARK = {
   /** The selected piece's square: olive green. */
-  selected: 'rgba(110, 140, 60, .62)',
+  selected: 'var(--board-mark-selected)',
   /** The last move: warm sand, a little deeper on the square a piece stands on. */
-  lastFrom: 'rgba(222, 186, 96, .42)',
-  lastTo: 'rgba(214, 170, 70, .58)',
+  lastFrom: 'var(--board-mark-last-from)',
+  lastTo: 'var(--board-mark-last-to)',
   /** Where the selected piece can go: a dot on an empty square, a ring around a piece it takes. */
-  target: 'rgba(70, 92, 40, .42)',
+  target: 'var(--board-mark-target)',
 } as const
 
 const DOT = `radial-gradient(circle closest-side, ${MARK.target} 0 30%, transparent 33%)`
