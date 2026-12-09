@@ -16,7 +16,7 @@ import type { Orientation } from '../chess/types'
 import type { Recognition } from './recognizer'
 import { findBoardRects } from '../pdf/detect-core'
 import { decodeDetections, DET_H, DET_W } from '../pdf/detect-model'
-import type { Hint, VisionRequest, VisionUrls } from './vision'
+import type { Hint, Picture, VisionRequest, VisionUrls } from './vision'
 
 let urls: VisionUrls | null = null
 
@@ -55,7 +55,8 @@ async function classifier(gray: GrayImage): Promise<TileClassifier> {
   }
 }
 
-async function toGray(image: Blob): Promise<GrayImage> {
+async function toGray(image: Picture): Promise<GrayImage> {
+  if (!(image instanceof Blob)) return rgbaToGray(image.rgba, image.width, image.height)
   const bmp = await createImageBitmap(image)
   const canvas = new OffscreenCanvas(bmp.width, bmp.height)
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!
@@ -73,7 +74,7 @@ const plausible = (placement: string) =>
  * version). Labels and frames next to a board can pull fenshot's search off by
  * a file; the detector's box is usually right. The most confident read wins.
  */
-async function read(image: Blob, hint: Hint | null) {
+async function read(image: Picture, hint: Hint | null) {
   const gray = await toGray(image)
   const classify = await classifier(gray)
   type Read = Awaited<ReturnType<TileClassifier>> & { corners: BoardCorners; plausible: boolean; reliable: boolean }
@@ -102,7 +103,7 @@ async function read(image: Blob, hint: Hint | null) {
 }
 
 async function recognizeDiagram(
-  image: Blob,
+  image: Picture,
   labelOrientation: Orientation | null,
   hint: Hint | null,
 ): Promise<Recognition | null> {

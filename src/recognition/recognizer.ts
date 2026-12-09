@@ -27,6 +27,6 @@ export interface Recognition {
  * @param labelOrientation orientation read from a–h / 1–8 labels, if any
  * @param hint where a page finder put the 8x8 squares, as fractions of `image`
  */
-export function recognizeDiagram(image: Blob, labelOrientation: Orientation | null, hint: Hint | null = null): Promise<Recognition | null> {
+export function recognizeDiagram(image: Blob | ImageData, labelOrientation: Orientation | null, hint: Hint | null = null): Promise<Recognition | null> {
   return recognizeInWorker(image, labelOrientation, hint)
 }

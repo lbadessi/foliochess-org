@@ -15,7 +15,10 @@ export type VisionRequest =
   | { type: 'init'; urls: VisionUrls }
   | { type: 'detect'; id: number; rgba: Uint8ClampedArray; width: number; height: number }
   | { type: 'detectModel'; id: number; rgba: Uint8ClampedArray }
-  | { type: 'recognize'; id: number; image: Blob; labelOrientation: Orientation | null; hint: Hint | null }
+  | { type: 'recognize'; id: number; image: Picture; labelOrientation: Orientation | null; hint: Hint | null }
+
+/** A diagram to read: an encoded image (EPUB pictures), or pixels already drawn (PDF crops). */
+export type Picture = Blob | { rgba: Uint8ClampedArray; width: number; height: number }
 
 /** Where a page finder thinks the 8x8 squares are, as fractions of the image being read. */
 export interface Hint {
@@ -101,6 +104,8 @@ export function detectModelInWorker(img: ImageData): Promise<number[][]> {
   return call({ type: 'detectModel', rgba: img.data }, [img.data.buffer])
 }
 
-export function recognizeInWorker(image: Blob, labelOrientation: Orientation | null, hint: Hint | null = null): Promise<Recognition | null> {
-  return call({ type: 'recognize', image, labelOrientation, hint })
+export function recognizeInWorker(image: Blob | ImageData, labelOrientation: Orientation | null, hint: Hint | null = null): Promise<Recognition | null> {
+  if (image instanceof Blob) return call({ type: 'recognize', image, labelOrientation, hint })
+  const picture = { rgba: image.data, width: image.width, height: image.height }
+  return call({ type: 'recognize', image: picture, labelOrientation, hint }, [image.data.buffer])
 }

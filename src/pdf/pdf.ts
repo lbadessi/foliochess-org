@@ -25,12 +25,13 @@ export function openPdf(data: ArrayBuffer) {
 }
 
 /** Render just the selected region (plus a small margin) at a resolution
- *  that gives the recognizer about 512px across the board. */
+ *  that gives the recognizer about 512px across the board. The pixels go to the
+ *  vision worker as they are: encoding them as a PNG took longer than drawing them. */
 export async function cropRegion(
   page: PDFPageProxy,
   rect: NormRect,
   margin = 0.04,
-): Promise<{ image: Blob; region: NormRect }> {
+): Promise<{ image: ImageData; region: NormRect }> {
   const base = page.getViewport({ scale: 1 })
   const boxPts = Math.max(rect.w * base.width, rect.h * base.height)
   const scale = Math.min(6, Math.max(1.5, 560 / boxPts))
@@ -54,9 +55,8 @@ export async function cropRegion(
     viewport: vp,
     transform: [1, 0, 0, 1, -x0, -y0],
   }).promise
-  const image = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('crop failed'))), 'image/png'),
-  )
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  canvas.width = canvas.height = 0
   const region = { x: x0 / vp.width, y: y0 / vp.height, w: (x1 - x0) / vp.width, h: (y1 - y0) / vp.height }
   return { image, region }
 }
@@ -69,7 +69,21 @@ interface TextBit {
   h: number
 }
 
-async function textBits(page: PDFPageProxy): Promise<TextBit[]> {
+// Each diagram looks at its page's text twice (labels, caption), and a page can have several diagrams:
+// read the text once per page.
+const bitsOf = new WeakMap<PDFPageProxy, Promise<TextBit[]>>()
+
+function textBits(page: PDFPageProxy): Promise<TextBit[]> {
+  let bits = bitsOf.get(page)
+  if (!bits) {
+    bits = readTextBits(page)
+    bitsOf.set(page, bits)
+    bits.catch(() => bitsOf.delete(page))
+  }
+  return bits
+}
+
+async function readTextBits(page: PDFPageProxy): Promise<TextBit[]> {
   const vp = page.getViewport({ scale: 1 })
   const content = await page.getTextContent()
   const bits: TextBit[] = []
