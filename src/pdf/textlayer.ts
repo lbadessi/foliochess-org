@@ -262,17 +262,22 @@ function numberFor(layer: HTMLDivElement, r: Diagram['rect']): string | undefine
     const y = parseFloat(s.style.top) / 100
     if (x < r.x - 0.15 || x > r.x + Math.min(0.05, r.w * 0.2) || y < r.y - 0.05 || y > r.y + r.h * 0.25) continue
     // The board's own rank labels (a column of 1 to 8) are not a diagram number.
-    if (/^[1-8]$/.test(t) && rankColumn(layer, x)) continue
+    if (/^[1-8]$/.test(t) && rankColumn(layer, x, r)) continue
     const dist = Math.hypot(x - r.x, y - r.y)
     if (!best || dist < best.dist) best = { n: t.replace('.', ''), dist }
   }
   return best?.n
 }
 
-function rankColumn(layer: HTMLDivElement, x: number): boolean {
+/** Whether a column of digits 1 to 8 runs down beside the board at `x`: its rank labels. Only digits level with the
+ *  board count, so a puzzle book's numbers set one per board in the same column ("1", "2", "3" down the page, The
+ *  Woodpecker Method) are still diagram numbers. */
+function rankColumn(layer: HTMLDivElement, x: number, r: Diagram['rect']): boolean {
   let n = 0
   for (const s of layer.querySelectorAll<HTMLSpanElement>(':scope > div > *')) {
-    if (/^\s*[1-8]\s*$/.test(s.textContent ?? '') && Math.abs(parseFloat(s.style.left) / 100 - x) < 0.01) n++
+    if (!/^\s*[1-8]\s*$/.test(s.textContent ?? '') || Math.abs(parseFloat(s.style.left) / 100 - x) >= 0.01) continue
+    const y = parseFloat(s.style.top) / 100
+    if (y >= r.y - 0.01 && y <= r.y + r.h) n++
   }
   return n >= 3
 }

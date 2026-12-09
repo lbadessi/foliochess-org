@@ -6,8 +6,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { Chessboard, type PieceDropHandlerArgs } from 'react-chessboard'
-import { formatScore, type EngineLine } from './engine'
-import { setEngineOn, sharedEngine, useEngineOn } from './engineState'
+import { EngineBox } from './EngineBox'
+import { bestArrow, numbered, useEngineLines } from './engineLines'
+import { squareMarks, targets } from '../chess/highlights'
 import { checkPosition, flipPlacement, getSquare, setSquare, toFen } from '../chess/position'
 import type { Orientation, Side } from '../chess/types'
 import { EvalBar } from './EvalBar'
@@ -87,12 +88,9 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   const [brush, setBrush] = useState<string | null>('P')
   const [line, setLine] = useState<string[]>(() => props.initialLine ?? []) // SAN moves played from the diagram position
   const [ply, setPly] = useState(() => props.initialPly ?? 0) // how many of them are on the board
-  const engineOn = useEngineOn() // the reader's choice for the whole app: off until they turn it on
   const [menu, setMenu] = useState(false)
   const [copied, setCopied] = useState<'FEN' | 'PGN' | null>(null)
   const [exported, setExported] = useState<'busy' | { url: string; imported: boolean; opened: boolean } | null>(null)
-  const [lines, setLines] = useState<EngineLine[]>([])
-  const [depth, setDepth] = useState(0)
 
   const dirty = placement !== props.placement || side !== props.sideToMove || orientation !== props.orientation
   const check = useMemo(() => checkPosition(placement, side), [placement, side])
@@ -114,17 +112,17 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
 
   // The app's one engine (started, and downloaded, only once the reader turns it on) analyzes this board's position;
   // a new position, or this panel closing, stops the search for the old one.
-  useEffect(() => {
-    setLines([])
-    setDepth(0)
-    const engine = sharedEngine()
-    if (!engine || mode !== 'analyze' || !game || game.isGameOver()) return
-    engine.analyze(fen, (l, d) => {
-      setLines(l)
-      setDepth(d)
-    })
-    return () => engine.stop()
-  }, [fen, mode, game, engineOn])
+  const { on: engineOn, lines, depth } = useEngineLines(fen, mode === 'analyze' && !!game)
+  // The piece clicked (or being dragged) to see where it can go: only ever on the position it was picked on.
+  const [pick, setPick] = useState<{ fen: string; square: Square } | null>(null)
+  const selected = mode === 'analyze' && pick?.fen === fen ? pick.square : null
+  // A press on a piece picks it up (and selects it); the click that ends the press must not drop it again.
+  const pressed = useRef<Square | null>(null)
+  function onPieceDrag({ square }: { square: string | null }) {
+    const sq = mode === 'analyze' ? (square as Square | null) : null
+    pressed.current = sq !== selected ? sq : null
+    setPick(sq ? { fen, square: sq } : null)
+  }
 
   // Where the board is on the book's line, for the reader to highlight that move in the text.
   const book = props.initialLine
@@ -141,6 +139,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (mode !== 'analyze' || (e.target as HTMLElement)?.tagName === 'INPUT') return
+      if (e.key === 'Escape') return setPick(null)
       if (e.key === 'ArrowLeft') setPly((p) => Math.max(0, p - 1))
       else if (e.key === 'ArrowRight') setPly((p) => Math.min(line.length, p + 1))
       else if (e.key === 'ArrowUp' || e.key === 'Home') setPly(0)
@@ -171,7 +170,8 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
       resetLine()
       return true
     }
-    if (!game || !targetSquare) return false
+    if (!game || !targetSquare || targetSquare === sourceSquare) return false
+    pressed.current = null
     const g = new Chess(game.fen())
     try {
       const isPawn = piece.pieceType[1] === 'P'
@@ -184,7 +184,22 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   }
 
   function onSquareClick({ square }: { square: string }) {
-    if (mode !== 'edit') return
+    if (mode !== 'edit') {
+      // Click a piece to see where it can go, then one of those squares to play there; anything else drops it.
+      if (!game) return
+      const sq = square as Square
+      const justPicked = pressed.current === sq
+      pressed.current = null
+      if (justPicked) return
+      if (selected && targets(game, selected).some((t) => t.square === sq)) {
+        setPick(null)
+        play(new Chess(fen).move({ from: selected, to: sq, promotion: 'q' }).san)
+        return
+      }
+      const own = game.get(sq)?.color === game.turn()
+      setPick(own && selected !== sq ? { fen, square: sq } : null)
+      return
+    }
     const current = getSquare(placement, square)
     setPlacement(setSquare(placement, square, current === brush ? null : brush))
   }
@@ -199,11 +214,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
     resetLine()
   }
 
-  const squareStyles: Record<string, React.CSSProperties> = {}
-  if (mode === 'analyze' && lastMove) {
-    squareStyles[lastMove.from] = { background: 'rgba(155,199,0,.41)' }
-    squareStyles[lastMove.to] = { background: 'rgba(155,199,0,.41)' }
-  }
+  const squareStyles: Record<string, React.CSSProperties> = mode === 'analyze' && game ? squareMarks(game, { selected, lastMove }) : {}
   if (mode === 'edit' && props.confidences && placement === props.placement) {
     props.confidences.forEach((c, i) => {
       if (c < 0.7) squareStyles[squareName(i)] = { boxShadow: 'inset 0 0 0 3px #e8a317' }
@@ -211,35 +222,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   }
 
   const best = lines[0]
-  const arrows =
-    mode === 'analyze' && best?.pv[0]
-      ? [{ startSquare: best.pv[0].slice(0, 2), endSquare: best.pv[0].slice(2, 4), color: 'rgba(0,48,136,.7)' }]
-      : []
-
-  /** Engine line in SAN from the current position. */
-  const pvSan = (pv: string[]) => {
-    const g = new Chess(fen)
-    const out: string[] = []
-    for (const uci of pv.slice(0, 12)) {
-      try {
-        out.push(g.move({ from: uci.slice(0, 2) as Square, to: uci.slice(2, 4) as Square, promotion: uci[4] as 'q' | undefined }).san)
-      } catch {
-        break
-      }
-    }
-    return out
-  }
-  const numbered = (start: Chess, sans: string[]) => {
-    const [, turn, , , , full] = start.fen().split(' ')
-    let n = Number(full)
-    let white = turn === 'w'
-    return sans.map((san, i) => {
-      const label = white ? `${n}.` : i === 0 ? `${n}…` : ''
-      if (!white) n++
-      white = !white
-      return { label, san }
-    })
-  }
+  const arrows = mode === 'analyze' ? bestArrow(lines) : []
 
   const lichessUrl = lichessAnalysisUrl(fen)
   // Only a game of more than one move is worth exporting whole; one move stays a position, as a diagram does.
@@ -262,7 +245,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
     setExported(await exportGameToLichess(bookGame.pgn))
   }
 
-  const moveList = game || line.length ? numbered(new Chess(startFen), line) : []
+  const moveList = game || line.length ? numbered(new Chess(startFen).fen(), line) : []
 
   return (
     <div className="analysis">
@@ -298,6 +281,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
               boardOrientation: orientation,
               onPieceDrop: onDrop,
               onSquareClick,
+              onPieceDrag,
               allowDragOffBoard: mode === 'edit',
               squareStyles,
               arrows,
@@ -386,46 +370,9 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
         </div>
       ) : (
         <>
-          <div className="engine">
-            <div className="engine-head">
-              <div className="engine-score">{engineOn && best ? formatScore(best) : ''}</div>
-              <div className="engine-name">
-                <span>Stockfish 19 lite</span>
-                <span className="muted small">{engineOn ? (depth ? `depth ${depth} · in local browser` : 'in local browser') : 'off'}</span>
-              </div>
-              <button
-                role="switch"
-                aria-checked={engineOn}
-                aria-label="Engine"
-                className={`switch${engineOn ? ' on' : ''}`}
-                onClick={() => setEngineOn(!engineOn)}
-              >
-                <span className="switch-track"><span className="switch-knob" /></span>
-              </button>
-            </div>
-            {engineOn &&
-              lines.map((l) => {
-                const sans = pvSan(l.pv)
-                return (
-                  <div key={l.multipv} className="line">
-                    <span className="score">{formatScore(l)}</span>
-                    <span className="pv">
-                      {numbered(new Chess(fen), sans).map((m, i) => (
-                        <span key={i}>
-                          {m.label && <span className="muted">{m.label}</span>}
-                          {i === 0 ? (
-                            <button className="pv-move" onClick={() => play(m.san)} title="Play this move">{m.san}</button>
-                          ) : (
-                            <span>{m.san}</span>
-                          )}{' '}
-                        </span>
-                      ))}
-                    </span>
-                  </div>
-                )
-              })}
+          <EngineBox fen={fen} on={engineOn} lines={lines} depth={depth} onPlay={play}>
             {game?.isGameOver() && <div className="muted">{game.isCheckmate() ? 'Checkmate.' : 'Game over (draw).'}</div>}
-          </div>
+          </EngineBox>
 
           <div className="movelist" aria-label="Moves">
             {moveList.length === 0 ? (

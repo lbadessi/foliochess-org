@@ -15,13 +15,19 @@ import { boardOf, markerReading, readSideMarkers } from './markers'
 import { MARKER_TRUST } from '../recognition/side-marker'
 import { centerMove, gamePgn, highlightMove, linkMoves, reportProblems, unlinkMoves, type MoveLink } from '../epub/moves'
 import { getBook, listDiagrams, putDiagram, deleteDiagram, updateBook, StorageFullError } from '../storage/db'
+import { PuzzleBook, PuzzleErrorBoundary } from '../puzzles/PuzzleBook'
+import { buildPuzzles, readBook, readOutline, type BookRead, type Puzzle } from '../puzzles/book'
+import '../puzzles/puzzles.css'
 
 interface Props {
   bookHash: string
+  /** The pages, or the book's diagrams as puzzles. */
+  mode: 'book' | 'puzzles'
+  onMode: (m: 'book' | 'puzzles') => void
   onExit: () => void
 }
 
-export function Reader({ bookHash, onExit }: Props) {
+export function Reader({ bookHash, mode, onMode, onExit }: Props) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [title, setTitle] = useState('')
   const [aspect, setAspect] = useState(1.414)
@@ -145,9 +151,55 @@ export function Reader({ bookHash, onExit }: Props) {
       }
       ;(window as unknown as { __moves?: unknown }).__moves = { ...st, fixes: undefined, carry: undefined, fixed, ms: Math.round(performance.now() - t0) }
       reportProblems(st.problems)
+      setLinkRun((n) => n + 1)
     })
     return linking.current
   }
+
+  // Puzzle book mode: the book's text is read for solutions after each pass of the move linker (which places the
+  // diagrams in the text and reads their numbers); the puzzles themselves follow the diagrams as they are found.
+  const [linkRun, setLinkRun] = useState(0)
+  const [outline, setOutline] = useState<{ page: number; title: string }[]>([])
+  const [bookRead, setBookRead] = useState<(BookRead & { ms: number }) | null>(null)
+  useEffect(() => {
+    if (doc) void readOutline(doc).then(setOutline)
+  }, [doc])
+  useEffect(() => {
+    if (mode !== 'puzzles' || !linkRun) return
+    const t = setTimeout(() => {
+      const t0 = performance.now()
+      const read = readBook(diagramsRef.current, layersRef.current)
+      setBookRead({ ...read, ms: Math.round(performance.now() - t0) })
+    }, 30)
+    return () => clearTimeout(t)
+  }, [mode, linkRun])
+  const puzzles = useMemo(() => (mode === 'puzzles' ? buildPuzzles(diagrams, outline, bookRead) : []), [mode, diagrams, outline, bookRead])
+  // For the end-to-end tests and for checking a book: what was matched, and how long the text took to read.
+  useEffect(() => {
+    if (mode !== 'puzzles') return
+    ;(window as unknown as { __puzzles?: unknown }).__puzzles = {
+      read: !!bookRead,
+      ms: bookRead?.ms,
+      list: puzzles.map((p) => ({ page: p.page, index: p.index, num: p.num, section: p.section, fen: p.solution?.startFen, sans: p.solution?.sans, uci: p.solution?.uci })),
+    }
+  }, [mode, puzzles, bookRead])
+
+  /** Leaves puzzle mode for the page the puzzle is on, with its diagram open on the analysis board. */
+  const scrollTo = useRef<number | null>(null)
+  function showInBook(p: Puzzle) {
+    scrollTo.current = p.page
+    setMoveView(null)
+    setActive({ diagram: p.diagram, startInEdit: false })
+    setPanelOpen(true)
+    onMode('book')
+  }
+  useEffect(() => {
+    if (mode !== 'book' || scrollTo.current === null || !doc) return
+    const page = scrollTo.current
+    scrollTo.current = null
+    restored.current = true
+    requestAnimationFrame(() => scrollRef.current?.querySelector(`[data-page="${page}"]`)?.scrollIntoView())
+  }, [mode, doc])
 
   function onClick(e: React.MouseEvent) {
     if (selecting) return
@@ -171,7 +223,7 @@ export function Reader({ bookHash, onExit }: Props) {
     const ro = new ResizeObserver(([e]) => setViewWidth(e.contentRect.width))
     ro.observe(el)
     return () => ro.disconnect()
-  }, [doc])
+  }, [doc, mode])
 
   const pageWidth = Math.round(Math.min(viewWidth - 24, 900) * zoom)
 
@@ -187,13 +239,13 @@ export function Reader({ bookHash, onExit }: Props) {
     if (el && scrollShare.current != null) el.scrollTop = scrollShare.current * el.scrollHeight
   }, [pageWidth])
 
-  // Jump back to the last page read, once.
+  // Jump back to the last page read, once (when the pages are shown: a book opened on its puzzles waits).
   useEffect(() => {
-    if (!doc || restored.current) return
+    if (!doc || restored.current || !scrollRef.current) return
     restored.current = true
-    const el = scrollRef.current?.querySelector(`[data-page="${current}"]`)
+    const el = scrollRef.current.querySelector(`[data-page="${current}"]`)
     el?.scrollIntoView()
-  }, [doc, current])
+  }, [doc, current, mode])
 
   const saveProgress = useRef<number | undefined>(undefined)
   const onVisible = useCallback(
@@ -539,8 +591,40 @@ export function Reader({ bookHash, onExit }: Props) {
   }
 
   const d = active?.diagram
-  const showPanel = wide ? panelOpen : !!active || !!moveView
+  const puzzling = mode === 'puzzles'
+  const showPanel = !puzzling && (wide ? panelOpen : !!active || !!moveView)
   const note = d ? sideNote(d) : ''
+
+  const modeSwitch = (
+    <div className="mode-switch" role="group" aria-label="View">
+      <button aria-pressed={!puzzling} onClick={() => onMode('book')}>Book</button>
+      <button aria-pressed={puzzling} onClick={() => onMode('puzzles')} disabled={!doc}>Puzzles</button>
+    </div>
+  )
+
+  if (puzzling) {
+    const busyText = progress
+      ? `Finding diagrams: page ${Math.min(progress.done + 1, progress.total)} of ${progress.total}${paused ? ' (paused)' : ''}`
+      : doc && (!linkRun || !bookRead)
+        ? "Reading the book's text for solutions"
+        : null
+    return (
+      <div className="reader">
+        <header className="topbar">
+          <button onClick={onExit} aria-label="Back to library">← Library</button>
+          <div className="title" title={title}>{title}</div>
+          <div className="topbar-tools">{modeSwitch}</div>
+        </header>
+        {doc ? (
+          <PuzzleErrorBoundary onBack={() => onMode('book')}>
+            <PuzzleBook bookHash={bookHash} puzzles={puzzles} busy={busyText} onShowInBook={showInBook} />
+          </PuzzleErrorBoundary>
+        ) : (
+          <div className="puzzle-empty">Loading…</div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div
@@ -551,6 +635,7 @@ export function Reader({ bookHash, onExit }: Props) {
         <button onClick={onExit} aria-label="Back to library">← Library</button>
         <div className="title" title={title}>{title}</div>
         <div className="topbar-tools">
+          {modeSwitch}
           <span className="muted small">{doc ? `${current} / ${doc.numPages}` : 'Loading…'}</span>
           <button onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.15).toFixed(2)))} aria-label="Zoom out">−</button>
           <button onClick={() => setZoom((z) => Math.min(3, +(z + 0.15).toFixed(2)))} aria-label="Zoom in">+</button>

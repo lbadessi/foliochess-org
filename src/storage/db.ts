@@ -22,9 +22,32 @@ export interface BookRecord {
 
 export type BookSummary = Omit<BookRecord, 'file'>
 
+/** How a puzzle has gone (puzzle book mode). */
+export interface PuzzleRecord {
+  /** Solved at least once without the solution being shown. */
+  solved: boolean
+  /** The latest attempt needed help (a wrong move, a hint, or the solution): the puzzle is due for review. */
+  review: boolean
+  /** The solution was shown during the latest attempt. */
+  revealed: boolean
+  /** Attempts finished (solved or shown), wrong moves and hints, in all. */
+  tries: number
+  mistakes: number
+  hints: number
+  at: number
+}
+
+/** A book's puzzle progress: one record per diagram id, and the puzzle last open. */
+export interface PuzzleProgress {
+  bookHash: string
+  last?: string
+  records: Record<string, PuzzleRecord>
+}
+
 interface ReaderDB extends DBSchema {
   books: { key: string; value: BookRecord }
   diagrams: { key: string; value: Diagram; indexes: { byBook: string } }
+  puzzles: { key: string; value: PuzzleProgress }
 }
 
 /** Thrown when the browser refuses to save because this device is out of space. */
@@ -56,11 +79,14 @@ async function guarded<T>(write: () => Promise<T>): Promise<T> {
 let dbPromise: Promise<IDBPDatabase<ReaderDB>> | null = null
 
 function db() {
-  dbPromise ??= openDB<ReaderDB>('chess-ebook-reader', 1, {
-    upgrade(d) {
-      d.createObjectStore('books', { keyPath: 'hash' })
-      const diagrams = d.createObjectStore('diagrams', { keyPath: 'id' })
-      diagrams.createIndex('byBook', 'bookHash')
+  dbPromise ??= openDB<ReaderDB>('chess-ebook-reader', 2, {
+    upgrade(d, oldVersion) {
+      if (oldVersion < 1) {
+        d.createObjectStore('books', { keyPath: 'hash' })
+        const diagrams = d.createObjectStore('diagrams', { keyPath: 'id' })
+        diagrams.createIndex('byBook', 'bookHash')
+      }
+      if (oldVersion < 2) d.createObjectStore('puzzles', { keyPath: 'bookHash' })
     },
   })
   return dbPromise
@@ -96,8 +122,9 @@ export async function updateBook(hash: string, patch: Partial<BookRecord>) {
 
 export async function deleteBook(hash: string) {
   const d = await db()
-  const tx = d.transaction(['books', 'diagrams'], 'readwrite')
+  const tx = d.transaction(['books', 'diagrams', 'puzzles'], 'readwrite')
   await tx.objectStore('books').delete(hash)
+  await tx.objectStore('puzzles').delete(hash)
   const keys = await tx.objectStore('diagrams').index('byBook').getAllKeys(hash)
   await Promise.all(keys.map((k) => tx.objectStore('diagrams').delete(k)))
   await tx.done
@@ -113,4 +140,12 @@ export async function putDiagram(diagram: Diagram) {
 
 export async function deleteDiagram(id: string) {
   await (await db()).delete('diagrams', id)
+}
+
+export async function getPuzzleProgress(bookHash: string): Promise<PuzzleProgress> {
+  return (await (await db()).get('puzzles', bookHash)) ?? { bookHash, records: {} }
+}
+
+export async function putPuzzleProgress(progress: PuzzleProgress) {
+  await guarded(async () => (await db()).put('puzzles', progress))
 }

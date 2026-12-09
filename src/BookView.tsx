@@ -4,7 +4,15 @@ import { Reader } from './pdf/Reader'
 import { EpubReader } from './epub/EpubReader'
 import { getBook } from './storage/db'
 
-export function BookView({ bookHash, onExit }: { bookHash: string; onExit: () => void }) {
+interface Props {
+  bookHash: string
+  /** The book's pages, or its diagrams as puzzles (PDFs only). */
+  mode: 'book' | 'puzzles'
+  onMode: (m: 'book' | 'puzzles') => void
+  onExit: () => void
+}
+
+export function BookView({ bookHash, mode, onMode, onExit }: Props) {
   const [format, setFormat] = useState<'pdf' | 'epub' | null>(null)
   useEffect(() => {
     let live = true
@@ -14,5 +22,9 @@ export function BookView({ bookHash, onExit }: { bookHash: string; onExit: () =>
     }
   }, [bookHash])
   if (!format) return null
-  return format === 'epub' ? <EpubReader bookHash={bookHash} onExit={onExit} /> : <Reader bookHash={bookHash} onExit={onExit} />
+  return format === 'epub' ? (
+    <EpubReader bookHash={bookHash} onExit={onExit} />
+  ) : (
+    <Reader bookHash={bookHash} mode={mode} onMode={onMode} onExit={onExit} />
+  )
 }
