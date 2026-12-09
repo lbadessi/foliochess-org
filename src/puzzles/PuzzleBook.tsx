@@ -13,6 +13,8 @@ import { squareMarks, targets } from '../chess/highlights'
 import { EngineBox } from '../analysis/EngineBox'
 import { bestArrow, useEngineLines } from '../analysis/engineLines'
 import { EvalBar } from '../analysis/EvalBar'
+import { AutoFlipSwitch, FLIP_LOCKED } from '../analysis/AutoFlipSwitch'
+import { orientationFor, useAutoFlip } from '../chess/autoFlip'
 import { getPuzzleProgress, putPuzzleProgress, type PuzzleProgress, type PuzzleRecord } from '../storage/db'
 import './puzzles.css'
 
@@ -191,6 +193,7 @@ function UnplayableBoard({ puzzle, problem, flipped, onFlip, onNext, onPrev, onS
   onShowInBook: () => void
 }) {
   const side = puzzle.diagram.sideToMove === 'b' ? 'b' : 'w'
+  const auto = useAutoFlip()
   return (
     <div className="puzzle-main">
       <div className="puzzle-board-wrap">
@@ -199,7 +202,7 @@ function UnplayableBoard({ puzzle, problem, flipped, onFlip, onNext, onPrev, onS
             options={{
               id: 'puzzle',
               position: puzzle.diagram.placement,
-              boardOrientation: (side === 'w') !== flipped ? 'white' : 'black',
+              boardOrientation: orientationFor(auto, side, (side === 'w') !== flipped ? 'white' : 'black'),
               allowDragging: false,
               darkSquareStyle: { backgroundColor: '#b58863' },
               lightSquareStyle: { backgroundColor: '#f0d9b5' },
@@ -229,8 +232,11 @@ function UnplayableBoard({ puzzle, problem, flipped, onFlip, onNext, onPrev, onS
         <div className="puzzle-nav">
           <button className="icon" onClick={() => onPrev?.()} disabled={!onPrev} aria-label="Previous puzzle">◀</button>
           <button className="icon" onClick={() => onNext?.()} disabled={!onNext} aria-label="Next puzzle (skip)">▶</button>
-          <button className="chip" onClick={onFlip}>Flip board</button>
+          <button className="chip" onClick={onFlip} disabled={auto} title={auto ? FLIP_LOCKED : undefined}>Flip board</button>
           <button className="chip" onClick={onShowInBook}>Show in book</button>
+        </div>
+        <div className="board-options">
+          <AutoFlipSwitch />
         </div>
       </section>
     </div>
@@ -299,7 +305,11 @@ function Trainer({ puzzle, record, flipped, onFlip, onRecord, onNext, onPrev, on
   )
   const fen = game.fen()
   const lastMove = game.history({ verbose: true }).at(-1)
-  const orientation = (side === 'w') !== flipped ? 'white' : 'black'
+  // From the solver's side (or the other, flipped by hand); with automatic orientation on, from the side to move of
+  // the position shown. While solving that is the solver's side: the book's reply does not turn the board back and
+  // forth.
+  const auto = useAutoFlip()
+  const orientation = orientationFor(auto, analyzing ? game.turn() : side, (side === 'w') !== flipped ? 'white' : 'black')
   const canMove = analyzing ? !game.isGameOver() : turn === 'solver'
   // Stockfish only once the puzzle is over: while it is being solved the engine is never asked.
   const engine = useEngineLines(fen, analyzing)
@@ -585,8 +595,11 @@ function Trainer({ puzzle, record, flipped, onFlip, onRecord, onNext, onPrev, on
         <div className="puzzle-nav">
           <button className="icon" onClick={() => onPrev?.()} disabled={!onPrev} aria-label="Previous puzzle">◀</button>
           <button className="icon" onClick={() => onNext?.()} disabled={!onNext} aria-label="Next puzzle (skip)">▶</button>
-          <button className="chip" onClick={onFlip}>Flip board</button>
+          <button className="chip" onClick={onFlip} disabled={auto} title={auto ? FLIP_LOCKED : undefined}>Flip board</button>
           <button className="chip" onClick={onShowInBook}>Show in book</button>
+        </div>
+        <div className="board-options">
+          <AutoFlipSwitch />
         </div>
       </section>
     </div>

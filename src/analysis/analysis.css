@@ -13,6 +13,8 @@
 .switch-knob { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
 .switch.on .switch-track { background: var(--accent); }
 .switch.on .switch-knob { left: 18px; }
+.board-options { display: flex; align-items: center; flex-wrap: wrap; }
+.switch.auto-flip { font-size: .85rem; text-align: left; color: inherit; }
 .chip { font-size: .85rem; padding: 4px 10px; border-radius: 6px; }
 .chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .icon-chip { min-width: 32px; }

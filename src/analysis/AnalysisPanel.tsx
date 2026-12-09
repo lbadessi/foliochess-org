@@ -12,6 +12,8 @@ import { squareMarks, targets } from '../chess/highlights'
 import { checkPosition, flipPlacement, getSquare, setSquare, toFen } from '../chess/position'
 import type { Orientation, Side } from '../chess/types'
 import { EvalBar } from './EvalBar'
+import { AutoFlipSwitch, FLIP_LOCKED } from './AutoFlipSwitch'
+import { orientationFor, useAutoFlip } from '../chess/autoFlip'
 import { exportGameToLichess, lichessAnalysisUrl } from './lichess'
 import './analysis.css'
 
@@ -109,6 +111,11 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   }, [startFen, line, ply, check.ok])
   const fen = game?.fen() ?? startFen
   const lastMove = game?.history({ verbose: true }).at(-1)
+  // The board as shown: from the side to move of the position on it when the reader has automatic orientation on,
+  // else as the book prints it (or as flipped here). Only the view turns: `orientation` is what "Save" keeps.
+  // The editor always shows the book's orientation, to match the board against the printed one.
+  const autoFlip = useAutoFlip() && mode === 'analyze'
+  const shown = orientationFor(autoFlip, game?.turn() ?? side, orientation)
 
   // The app's one engine (started, and downloaded, only once the reader turns it on) analyzes this board's position;
   // a new position, or this panel closing, stops the search for the old one.
@@ -259,7 +266,14 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
 
       <div className="analysis-controls">
         <Switch on={side === 'w'} onChange={(w) => setSideToMove(w ? 'w' : 'b')} label={side === 'w' ? 'White to play' : 'Black to play'} />
-        <button className="chip" onClick={() => setOrientation(orientation === 'white' ? 'black' : 'white')}>Flip orientation</button>
+        <button
+          className="chip"
+          onClick={() => setOrientation(orientation === 'white' ? 'black' : 'white')}
+          disabled={autoFlip}
+          title={autoFlip ? FLIP_LOCKED : undefined}
+        >
+          Flip orientation
+        </button>
         <button
           className={`chip icon-chip${mode === 'edit' ? ' on' : ''}`}
           onClick={() => setMode(mode === 'edit' ? 'analyze' : 'edit')}
@@ -270,15 +284,20 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
           {mode === 'edit' ? '✓' : '✎'}
         </button>
       </div>
+      {mode === 'analyze' && (
+        <div className="board-options">
+          <AutoFlipSwitch />
+        </div>
+      )}
 
       <div className="analysis-board-row">
-        {mode === 'analyze' && engineOn && <EvalBar line={best} orientation={orientation} />}
+        {mode === 'analyze' && engineOn && <EvalBar line={best} orientation={shown} />}
         <div className="analysis-board">
           <Chessboard
             options={{
               id: 'analysis',
               position: mode === 'edit' ? toFen(placement, side) : fen,
-              boardOrientation: orientation,
+              boardOrientation: shown,
               onPieceDrop: onDrop,
               onSquareClick,
               onPieceDrag,

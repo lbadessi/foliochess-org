@@ -132,6 +132,19 @@ def select_piece(pg, color, capture=False):
     return None, {}, []
 
 
+def board_from(pg):
+    """'w' when a1 is drawn below a8 (White at the bottom), else 'b'."""
+    a1 = pg.locator('.puzzle-board [data-square="a1"]').bounding_box()
+    a8 = pg.locator('.puzzle-board [data-square="a8"]').bounding_box()
+    return 'w' if a1['y'] > a8['y'] else 'b'
+
+
+def turn_shown(pg):
+    """The side to move as the card says it ('White to move' / 'Black to move')."""
+    t = pg.locator('.puzzle-turn').inner_text()
+    return 'w' if 'White to move' in t else 'b' if 'Black to move' in t else '?'
+
+
 def card(pg):
     return pg.locator('.puzzle-card').inner_text()
 
@@ -283,6 +296,25 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
           SELECTED in m2.get(sq, '') and piece_box and abs(piece_box['x'] - after['x']) < 3 and abs(piece_box['y'] - after['y']) < 3, (piece_box, after))
     pg.get_by_role('button', name='Flip board').click()
     pg.wait_for_timeout(300)
+
+    # Automatic orientation: in analysis the side to move is at the bottom, move after move; off, as before.
+    auto = pg.locator('.puzzle-card').get_by_role('switch', name='Automatically flip board to side to move')
+    check('auto flip: off by default', auto.get_attribute('aria-checked') == 'false')
+    base = board_from(pg)
+    auto.click()
+    pg.wait_for_timeout(300)
+    seen = []
+    for _ in range(3):
+        seen.append((turn_shown(pg), board_from(pg)))
+        pg.get_by_role('button', name='Previous move').click()
+        pg.wait_for_timeout(300)
+    check('auto flip on: the side to move at the bottom, alternating move by move', all(t == o for t, o in seen) and len({o for _, o in seen}) == 2, seen)
+    check('auto flip on: Flip board is disabled', pg.get_by_role('button', name='Flip board').is_disabled())
+    for _ in range(3):
+        pg.get_by_role('button', name='Next move').click()
+    auto.click()
+    pg.wait_for_timeout(300)
+    check('auto flip off: the board as before (the solver\'s side)', board_from(pg) == base, (base, board_from(pg)))
 
     # Either side moves: first the side to move, then the other, by click and by drag.
     sq, m, t = select_piece(pg, side)
