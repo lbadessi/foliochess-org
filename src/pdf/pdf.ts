@@ -2,12 +2,13 @@
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
+import type { TextContent } from 'pdfjs-dist/types/src/display/api'
 import type { NormRect, Orientation } from '../chess/types'
 import { timed } from './scanprof'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
-export type { PDFDocumentProxy, PDFPageProxy }
+export type { PDFDocumentProxy, PDFPageProxy, TextContent }
 
 /** Returns the loading task: `.promise` gives the document, `.destroy()` frees it. */
 export function openPdf(data: ArrayBuffer) {
@@ -70,23 +71,51 @@ interface TextBit {
   h: number
 }
 
-// Each diagram looks at its page's text twice (labels, caption), and a page can have several diagrams:
-// read the text once per page.
-const bitsOf = new WeakMap<PDFPageProxy, Promise<TextBit[]>>()
-
-function textBits(page: PDFPageProxy): Promise<TextBit[]> {
-  let bits = bitsOf.get(page)
-  if (!bits) {
-    bits = readTextBits(page)
-    bitsOf.set(page, bits)
-    bits.catch(() => bitsOf.delete(page))
-  }
-  return bits
+/** A book's page text, read once per page for the whole app: the text layer takes it whole, and each diagram
+ *  looks at its page's text twice (labels, caption), and a page can have several diagrams. */
+export interface BookText {
+  /** For the text layer, which asks once per page: hands the text over and stops keeping it. */
+  take(pageNumber: number): Promise<TextContent>
+  /** The page's text as positioned bits (kept: small). */
+  bits(pageNumber: number): Promise<TextBit[]>
 }
 
-async function readTextBits(page: PDFPageProxy): Promise<TextBit[]> {
+const texts = new WeakMap<PDFDocumentProxy, BookText>()
+
+export function bookText(doc: PDFDocumentProxy): BookText {
+  let text = texts.get(doc)
+  if (text) return text
+  const contents = new Map<number, Promise<TextContent>>()
+  const bits = new Map<number, Promise<TextBit[]>>()
+  const read = (n: number) => {
+    const content = timed('pdf.getTextContent', doc.getPage(n).then((p) => p.getTextContent()))
+    const b = Promise.all([doc.getPage(n), content]).then(([p, c]) => toBits(p, c))
+    contents.set(n, content)
+    bits.set(n, b)
+    b.catch(() => {
+      contents.delete(n)
+      bits.delete(n)
+    })
+  }
+  text = {
+    take(n) {
+      if (!contents.has(n) && !bits.has(n)) read(n)
+      // The bits are made already (or are being made) from this text: nothing else needs it.
+      const content = contents.get(n) ?? doc.getPage(n).then((p) => p.getTextContent())
+      contents.delete(n)
+      return content
+    },
+    bits(n) {
+      if (!bits.has(n)) read(n)
+      return bits.get(n)!
+    },
+  }
+  texts.set(doc, text)
+  return text
+}
+
+function toBits(page: PDFPageProxy, content: TextContent): TextBit[] {
   const vp = page.getViewport({ scale: 1 })
-  const content = await timed('pdf.getTextContent', page.getTextContent())
   const bits: TextBit[] = []
   for (const item of content.items) {
     if (!('str' in item) || !item.str.trim()) continue
@@ -98,8 +127,8 @@ async function readTextBits(page: PDFPageProxy): Promise<TextBit[]> {
 }
 
 /** Text printed just above or below the diagram (captions like "White to move"). */
-export async function captionText(page: PDFPageProxy, rect: NormRect): Promise<string> {
-  const bits = await textBits(page)
+export async function captionText(text: BookText, pageNumber: number, rect: NormRect): Promise<string> {
+  const bits = await text.bits(pageNumber)
   const below = bits.filter(
     (b) =>
       b.x + b.w > rect.x - rect.w * 0.1 &&
@@ -120,8 +149,8 @@ export async function captionText(page: PDFPageProxy, rect: NormRect): Promise<s
 
 /** Orientation from the file letters printed under the board, when the
  *  PDF has them as text: "a b c … h" means White at the bottom. */
-export async function orientationFromLabels(page: PDFPageProxy, rect: NormRect): Promise<Orientation | null> {
-  const bits = await textBits(page)
+export async function orientationFromLabels(text: BookText, pageNumber: number, rect: NormRect): Promise<Orientation | null> {
+  const bits = await text.bits(pageNumber)
   const letters = bits
     .filter(
       (b) =>

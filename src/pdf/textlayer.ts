@@ -5,7 +5,7 @@
 // Positions are fractions of the page and font sizes are multiples of the page
 // width (the --pw CSS variable), so one layer fits every zoom level.
 import { OPS, Util } from 'pdfjs-dist'
-import type { PDFPageProxy } from './pdf'
+import type { PDFPageProxy, TextContent } from './pdf'
 import type { Diagram } from '../chess/types'
 
 interface Item {
@@ -41,9 +41,10 @@ function measure(str: string, family: string) {
 /** Characters of a diagram font (boards printed as text use the Private Use Area). */
 const PUA = /[-]/g
 
-export async function buildPageText(page: PDFPageProxy): Promise<HTMLDivElement> {
+/** @param text the page's text (bookText(doc).take: the scan reads the same text) */
+export async function buildPageText(page: PDFPageProxy, text: Promise<TextContent>): Promise<HTMLDivElement> {
   const vp = page.getViewport({ scale: 1 })
-  const content = await page.getTextContent()
+  const content = await text
   // Loads the page's fonts, so their names are known.
   const ops = await page.getOperatorList().catch(() => null)
   const fonts = new Map<string, { bold: boolean; figurine: boolean; name: string }>()

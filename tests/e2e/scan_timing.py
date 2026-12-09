@@ -148,7 +148,6 @@ with sync_playwright() as p:
             'firstDiagram': round((t['firstDiagram'] - c) / 1000, 2) if t.get('firstDiagram') else None,
             'peakMB': round(mem.peak),
             'scroll': scroll,
-            'scanWorkers': pg.evaluate('window.__scanWorkers ?? null'),
             'processed': round((t['processed'] - c) / 1000, 2),
             'pages': steps[-1][0] if steps else None,
             'moves': moves,

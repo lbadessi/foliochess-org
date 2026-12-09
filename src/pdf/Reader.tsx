@@ -1,6 +1,6 @@
 // The book reader: scrolling pages, manual diagram selection, analysis panel.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { openPdf, cropRegion, captionText, orientationFromLabels, type PDFDocumentProxy, type PDFPageProxy } from './pdf'
+import { openPdf, bookText, cropRegion, captionText, orientationFromLabels, type PDFDocumentProxy, type PDFPageProxy } from './pdf'
 import { PageView } from './PageView'
 import { classic, findDiagramRects, overlaps } from './detect'
 import { AnalysisPanel } from '../analysis/AnalysisPanel'
@@ -104,7 +104,7 @@ export function Reader({ bookHash, mode, onMode, onExit }: Props) {
       for (const p of order) {
         if (stopped) return
         try {
-          built[p - 1] = await buildPageText(await doc.getPage(p))
+          built[p - 1] = await buildPageText(await doc.getPage(p), bookText(doc).take(p))
         } catch {
           built[p - 1] = Object.assign(document.createElement('div'), { className: 'textLayer' })
         }
@@ -269,7 +269,7 @@ export function Reader({ bookHash, mode, onMode, onExit }: Props) {
   async function readRect(page: PDFPageProxy, rect: NormRect, tighten = false) {
     const [{ image, region }, labels] = await Promise.all([
       cropRegion(page, rect),
-      orientationFromLabels(page, rect),
+      orientationFromLabels(bookText(doc!), page.pageNumber, rect),
     ])
     // Page finders box the 8x8 squares and add 20% of the board width on each side.
     const hint = tighten
@@ -306,7 +306,7 @@ export function Reader({ bookHash, mode, onMode, onExit }: Props) {
       const h = (b.y1 - b.y0) * region.h
       rect = { x: x0 - w * 0.03, y: y0 - h * 0.03, w: w * 1.06, h: h * 1.06 }
     }
-    const caption = await captionText(page, rect)
+    const caption = await captionText(bookText(doc!), page.pageNumber, rect)
     const captionSide = sideFromCaption(caption)
     const now = Date.now()
     const side = settleSide(read?.placement ?? '8/8/8/8/8/8/8/8', captionSide ?? 'w', captionSide ? 'caption' : 'default')
