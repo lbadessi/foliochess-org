@@ -203,7 +203,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
             up, unchanged, over = promote(pg, 'h2', 'h1', 'n', how='drag')
             check('Black drags h2 to h1 (top left as shown): the chooser over h1, a knight',
                   up and unchanged and over and pieces(pg).get('h1') == 'bN', (up, unchanged, over, pieces(pg).get('h1')))
-            check('...and the board turns to White', shown(pg) == 'white')
+            check('...and the board stays from Black (the side to move when the position was set up)', shown(pg) == 'black')
             pg.locator('.panel').get_by_role('switch', name='Automatically flip board to side to move').click()
         pg.close()
 

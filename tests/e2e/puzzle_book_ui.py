@@ -297,7 +297,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
     pg.get_by_role('button', name='Flip board').click()
     pg.wait_for_timeout(300)
 
-    # Automatic orientation: in analysis the side to move is at the bottom, move after move; off, as before.
+    # Automatic orientation: the puzzle's side to move at the bottom for the whole puzzle, whoever is to move in its
+    # analysis (it never turns back and forth); off, as before.
     auto = pg.locator('.puzzle-card').get_by_role('switch', name='Automatically flip board to side to move')
     check('auto flip: off by default', auto.get_attribute('aria-checked') == 'false')
     base = board_from(pg)
@@ -308,9 +309,19 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         seen.append((turn_shown(pg), board_from(pg)))
         pg.get_by_role('button', name='Previous move').click()
         pg.wait_for_timeout(300)
-    check('auto flip on: the side to move at the bottom, alternating move by move', all(t == o for t, o in seen) and len({o for _, o in seen}) == 2, seen)
-    check('auto flip on: Flip board is disabled', pg.get_by_role('button', name='Flip board').is_disabled())
-    for _ in range(3):
+    check('auto flip on: the puzzle\'s side to move at the bottom through its moves, both sides to move',
+          {o for _, o in seen} == {base} and len({t for t, _ in seen}) == 2, (base, seen))
+    flip = pg.get_by_role('button', name='Flip board')
+    check('auto flip on: Flip board works', flip.is_enabled())
+    flip.click()
+    pg.wait_for_timeout(300)
+    flipped = board_from(pg)
+    pg.get_by_role('button', name='Next move').click()
+    pg.wait_for_timeout(300)
+    check('...turns the board, and it holds through a move', flipped != base and board_from(pg) == flipped, (base, flipped, board_from(pg)))
+    flip.click()
+    pg.wait_for_timeout(300)
+    for _ in range(2):
         pg.get_by_role('button', name='Next move').click()
     auto.click()
     pg.wait_for_timeout(300)
@@ -374,6 +385,31 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
     check('the full solution is shown', plain(pills(pg)) == WOODPECKER['lines'][3], pills(pg))
     check('...marked as seen, not solved', 'Solution seen' in card(pg) and progress(pg).startswith('2 / 6'), card(pg))
     check('Review counts the two puzzles that needed help', 'Review (2)' in pg.locator('.puzzle-bar').inner_text(), pg.locator('.puzzle-bar').inner_text())
+
+    # Automatic orientation across puzzles: a hand flip holds for its puzzle only; each puzzle, skipped to or back to,
+    # opens from its own side to move, and stepping its moves never turns it.
+    auto = pg.locator('.puzzle-card').get_by_role('switch', name='Automatically flip board to side to move')
+    auto.click()
+    pg.wait_for_timeout(300)
+    check(f'auto flip on: puzzle 3 from its side to move ({p3side})', board_from(pg) == p3side, board_from(pg))
+    seen = {(turn_shown(pg), board_from(pg))}
+    for label in ['Next move', 'Next move', 'Previous move', 'Puzzle start']:
+        pg.get_by_role('button', name=label).click()
+        pg.wait_for_timeout(250)
+        seen.add((turn_shown(pg), board_from(pg)))
+    check(f'...and from {p3side} through both sides\' moves of its solution', {o for _, o in seen} == {p3side} and len({t for t, _ in seen}) == 2, seen)
+    pg.get_by_role('button', name='Flip board').click()
+    pg.wait_for_timeout(300)
+    check('...flipped by hand', board_from(pg) != p3side, board_from(pg))
+    p4side = wp[3]['fen'].split(' ')[1]
+    pg.get_by_role('button', name='Next puzzle (skip)').click()
+    pg.wait_for_timeout(400)
+    check(f'skip to puzzle 4: the hand flip dropped, from its side to move ({p4side})', 'Puzzle 4' in card(pg) and board_from(pg) == p4side, (card(pg)[:40], board_from(pg)))
+    pg.get_by_role('button', name='Previous puzzle').click()
+    pg.wait_for_timeout(400)
+    check(f'back to puzzle 3: from {p3side} again', 'Puzzle 3' in card(pg) and board_from(pg) == p3side, (card(pg)[:40], board_from(pg)))
+    auto.click()
+    pg.wait_for_timeout(300)
 
     pg.reload()
     pg.wait_for_selector('.puzzle-card', timeout=60000)

@@ -1,6 +1,7 @@
 // "Automatically flip board to side to move": the reader's one choice for the whole app, kept like the engine switch
-// (src/analysis/engineState.ts). Off until the reader turns it on; then every board shows the position from the side
-// whose move it is, for every move, diagram, game, puzzle and book, and after a reload, until they turn it off.
+// (src/analysis/engineState.ts). Off until the reader turns it on; then every diagram, move, game and puzzle opens
+// from the side whose move it is there, and stays that way while it is played through, in every book and after a
+// reload, until they turn it off.
 // It only turns the board: the position, its side to move, the moves and the FEN never change with it.
 import { useSyncExternalStore } from 'react'
 import type { Orientation, Side } from './types'
@@ -55,9 +56,11 @@ export function useAutoFlip(): boolean {
   return useSyncExternalStore(subscribe, isAutoFlip)
 }
 
-/** How a board is shown: from the side to move (the position's own active colour) when automatic orientation is on,
- *  else as the board would be shown without it (`otherwise`). */
-export function orientationFor(auto: boolean, turn: Side, otherwise: Orientation): Orientation {
+/** How a board is shown. With automatic orientation on: from `entry`, the side to move when the diagram, move or puzzle
+ *  was opened, kept through every move played or stepped through after it (the board does not turn back and forth
+ *  with each move), until another one is opened; turned round when the reader flipped this one by hand (`flipped`).
+ *  Off: as the board would be shown without it (`otherwise`, which already holds any hand flip). */
+export function orientationFor(auto: boolean, entry: Side, otherwise: Orientation, flipped = false): Orientation {
   if (!auto) return otherwise
-  return turn === 'b' ? 'black' : 'white'
+  return (entry === 'b') !== flipped ? 'black' : 'white'
 }

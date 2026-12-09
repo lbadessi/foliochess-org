@@ -1,6 +1,7 @@
-# "Automatically flip board to side to move": off by default (the board as before, whoever is to move); on, the side
-# to move is at the bottom through moves, diagrams and reloads; off again, back as before. Only the view turns: the
-# FEN, the move list and click-to-move are the same either way.
+# "Automatically flip board to side to move": off by default (the board as before, whoever is to move); on, each
+# diagram or move opens with its side to move at the bottom and stays so through the moves played or stepped after it
+# (a hand flip holds for that board only), through diagrams and reloads; off again, back as before. Only the view
+# turns: the FEN, the move list and click-to-move are the same either way.
 #   py tests/e2e/auto_flip.py [http://localhost:5173/]     (needs the dev server)
 import sys, tempfile
 from playwright.sync_api import sync_playwright
@@ -128,8 +129,15 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
     pg.wait_for_timeout(200)
     check('turned on: the board follows the side to move', is_on(pg) and follows_turn(pg), (turn(pg), shown(pg)))
     check('turning it on changes nothing in the position', fen(pg) == before, (before, fen(pg)))
-    check('Flip orientation is disabled while on', pg.locator('.panel').get_by_role('button', name='Flip orientation').is_disabled())
-    # Black to move, from the side-to-move switch: the position's own active colour turns the board.
+    flip = pg.locator('.panel').get_by_role('button', name='Flip orientation')
+    check('Flip orientation is enabled while on', flip.is_enabled())
+    flip.click()
+    pg.wait_for_timeout(200)
+    check('...it turns this board round', shown(pg) == ('black' if turn(pg) == 'w' else 'white'), (turn(pg), shown(pg)))
+    flip.click()
+    pg.wait_for_timeout(200)
+    check('...and back', follows_turn(pg), (turn(pg), shown(pg)))
+    # Black to move, from the side-to-move switch: a new start position, opened from its side to move.
     pg.locator('.panel .analysis-controls .switch').click()
     pg.wait_for_timeout(200)
     check('Black to play: Black at the bottom', turn(pg) == 'b' and shown(pg) == 'black', (turn(pg), shown(pg)))
@@ -137,36 +145,44 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
     pg.wait_for_timeout(200)
     check('White to play: White at the bottom', turn(pg) == 'w' and shown(pg) == 'white', (turn(pg), shown(pg)))
 
-    click_move(pg, 0)
-    log = []
-    for _ in range(6):
+    def locked_through_moves(i):
+        click_move(pg, i)
+        opened = (turn(pg), shown(pg))
+        want = 'white' if opened[0] == 'w' else 'black'
+        check(f'move {i} opened: from its side to move', opened[1] == want, opened)
+        log = []
+        for _ in range(6):
+            step(pg, 'Next move')
+            log.append((turn(pg), shown(pg)))
+        check(f'move {i}, stepping forward: the board stays from {want} for both sides to move',
+              {o for _, o in log} == {want} and len({t for t, _ in log}) == 2, log)
+        for _ in range(3):
+            step(pg, 'Previous move')
+            log.append((turn(pg), shown(pg)))
+        step(pg, 'First move')
         log.append((turn(pg), shown(pg)))
-        step(pg, 'Next move')
-    log.append((turn(pg), shown(pg)))
-    check('stepping forward: the board alternates with each move', all((t == 'w') == (o == 'white') for t, o in log) and len({o for _, o in log}) == 2, log)
-    ok = True
-    for _ in range(3):
-        step(pg, 'Previous move')
-        ok = ok and follows_turn(pg)
-    check('stepping back: still the side to move at the bottom', ok)
-    step(pg, 'First move')
-    check('back to the start: the side to move at the bottom', follows_turn(pg), (turn(pg), shown(pg)))
-    step(pg, 'Last move')
-    check('to the last move: the side to move at the bottom', follows_turn(pg), (turn(pg), shown(pg)))
-    pg.locator('.panel .movelist button.move').first.click()
-    pg.wait_for_timeout(250)
-    check('a move picked in the move list: the side to move at the bottom', follows_turn(pg), (turn(pg), shown(pg)))
+        step(pg, 'Last move')
+        log.append((turn(pg), shown(pg)))
+        pg.locator('.panel .movelist button.move').first.click()
+        pg.wait_for_timeout(250)
+        log.append((turn(pg), shown(pg)))
+        check(f'move {i}, back, to the start, to the end, from the move list: still from {want}', {o for _, o in log} == {want}, log)
+        return opened[0]
+
+    entries = {locked_through_moves(0), locked_through_moves(1)}
+    check('moves of both sides opened (one White to move, one Black to move)', entries == {'w', 'b'}, entries)
     click_move(pg, 5)
-    check('a move clicked in the book: the side to move at the bottom', follows_turn(pg), (turn(pg), shown(pg)))
+    check('a move clicked in the book: opened from its side to move', follows_turn(pg), (turn(pg), shown(pg)))
     open_diagram(pg, 1)
-    check('another diagram: the side to move at the bottom', is_on(pg) and follows_turn(pg), (turn(pg), shown(pg)))
+    check('another diagram: opened from its side to move', is_on(pg) and follows_turn(pg), (turn(pg), shown(pg)))
 
     print('F: playing on the turned board')
+    want = shown(pg)
     for k in range(2):
         side = turn(pg)
         name = 'White' if side == 'w' else 'Black'
         frm, targets, piece = pick_piece(pg)
-        check(f'{name} to move, board from {name}: a click on a piece of {name} marks where it can go', bool(frm) and shown(pg) == ('white' if side == 'w' else 'black'), (frm, targets))
+        check(f'{name} to move: a click on a piece of {name} marks where it can go', bool(frm), (frm, targets))
         if not frm:
             break
         to = targets[0]
@@ -176,7 +192,15 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
         on = pg.evaluate(PIECES_JS)
         check(f'...a click on one of those squares plays it: the piece is on {to}, {frm} is empty, and {name} has moved',
               on.get(to) == piece and frm not in on and turn(pg) != side and fen(pg) != before_fen, (frm, to, on.get(to), fen(pg)))
-        check('...then the board turns to the other side', follows_turn(pg), (turn(pg), shown(pg)))
+        check('...and the board does not turn', shown(pg) == want, (turn(pg), shown(pg), want))
+    flip.click()
+    pg.wait_for_timeout(200)
+    flipped = shown(pg)
+    check('a hand flip during the diagram turns it', flipped != want, flipped)
+    step(pg, 'Previous move')
+    check('...and holds through the moves', shown(pg) == flipped, shown(pg))
+    open_diagram(pg, 0)
+    check('the next diagram drops the hand flip: opened from its side to move', follows_turn(pg), (turn(pg), shown(pg)))
 
     print('E: kept')
     reopen(pg)
@@ -184,9 +208,11 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
     check('after a reload: still on, and followed', is_on(pg) and follows_turn(pg), (turn(pg), shown(pg)))
 
     print('D: off during a game')
-    while turn(pg) != 'b':
-        step(pg, 'Next move')
-    check('Black to move: Black at the bottom', shown(pg) == 'black')
+    for i in range(1, 8):
+        click_move(pg, i)
+        if turn(pg) == 'b':
+            break
+    check('a Black-to-move move opened: Black at the bottom', turn(pg) == 'b' and shown(pg) == 'black', (turn(pg), shown(pg)))
     before = fen(pg)
     switch(pg).click()
     pg.wait_for_timeout(200)

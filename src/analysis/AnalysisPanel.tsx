@@ -12,7 +12,7 @@ import { squareMarks, targets } from '../chess/highlights'
 import { checkPosition, flipPlacement, getSquare, setSquare, toFen } from '../chess/position'
 import type { Orientation, Side } from '../chess/types'
 import { EvalBar } from './EvalBar'
-import { AutoFlipSwitch, FLIP_LOCKED } from './AutoFlipSwitch'
+import { AutoFlipSwitch, FLIP_THIS_BOARD } from './AutoFlipSwitch'
 import { orientationFor, useAutoFlip } from '../chess/autoFlip'
 import { needsPromotion, type PendingPromotion, type PromotionPiece } from '../chess/promotion'
 import { PromotionPicker } from './PromotionPicker'
@@ -95,6 +95,18 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   const [menu, setMenu] = useState(false)
   const [copied, setCopied] = useState<'FEN' | 'PGN' | null>(null)
   const [exported, setExported] = useState<'busy' | { url: string; imported: boolean; opened: boolean } | null>(null)
+  // The side to move when the panel opened (at the move it opened on, for a move in the book): what automatic
+  // orientation shows the board from, whoever is to move later. A new position set up here takes its own.
+  const [entry, setEntry] = useState<Side>(() => {
+    try {
+      const g = new Chess(props.startFen ?? toFen(props.placement, props.sideToMove))
+      for (const m of (props.initialLine ?? []).slice(0, props.initialPly ?? 0)) g.move(m)
+      return g.turn()
+    } catch {
+      return props.sideToMove
+    }
+  })
+  const [viewFlipped, setViewFlipped] = useState(false) // "Flip orientation" while automatic orientation is on
 
   const dirty = placement !== props.placement || side !== props.sideToMove || orientation !== props.orientation
   const check = useMemo(() => checkPosition(placement, side), [placement, side])
@@ -113,11 +125,13 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
   }, [startFen, line, ply, check.ok])
   const fen = game?.fen() ?? startFen
   const lastMove = game?.history({ verbose: true }).at(-1)
-  // The board as shown: from the side to move of the position on it when the reader has automatic orientation on,
-  // else as the book prints it (or as flipped here). Only the view turns: `orientation` is what "Save" keeps.
+  // The board as shown. With automatic orientation on: from the side to move when this diagram (or move) was opened,
+  // kept while moves are played or stepped through, and turned round by "Flip orientation" for this board only (this
+  // panel is mounted afresh for each diagram and move, so the next one opens from its own side to move). Off: as the
+  // book prints it (or as flipped here). Only the view turns: `orientation` is what "Save" keeps.
   // The editor always shows the book's orientation, to match the board against the printed one.
   const autoFlip = useAutoFlip() && mode === 'analyze'
-  const shown = orientationFor(autoFlip, game?.turn() ?? side, orientation)
+  const shown = orientationFor(autoFlip, entry, orientation, viewFlipped)
 
   // The app's one engine (started, and downloaded, only once the reader turns it on) analyzes this board's position;
   // a new position, or this panel closing, stops the search for the old one.
@@ -225,14 +239,15 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
     resetLine()
   }
 
-  function resetLine() {
+  function resetLine(start: Side = side) {
     setLine([])
     setPly(0)
+    setEntry(start)
   }
 
   function setSideToMove(s: Side) {
     setSide(s)
-    resetLine()
+    resetLine(s)
   }
 
   const squareStyles: Record<string, React.CSSProperties> = mode === 'analyze' && game ? squareMarks(game, { selected, lastMove }) : {}
@@ -282,9 +297,8 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
         <Switch on={side === 'w'} onChange={(w) => setSideToMove(w ? 'w' : 'b')} label={side === 'w' ? 'White to play' : 'Black to play'} />
         <button
           className="chip"
-          onClick={() => setOrientation(orientation === 'white' ? 'black' : 'white')}
-          disabled={autoFlip}
-          title={autoFlip ? FLIP_LOCKED : undefined}
+          onClick={() => (autoFlip ? setViewFlipped(!viewFlipped) : setOrientation(orientation === 'white' ? 'black' : 'white'))}
+          title={autoFlip ? FLIP_THIS_BOARD : undefined}
         >
           Flip orientation
         </button>
@@ -400,7 +414,16 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
               ↻ Rotate position 180°
             </button>
             <button onClick={() => { setPlacement('8/8/8/8/8/8/8/8'); resetLine() }}>Clear</button>
-            <button onClick={() => { setPlacement(props.placement); setSide(props.sideToMove); setOrientation(props.orientation) }} disabled={!dirty}>
+            <button
+              onClick={() => {
+                // Moves played from the edited position don't fit the book's, and the board opens from its side again.
+                if (placement !== props.placement || side !== props.sideToMove) resetLine(props.sideToMove)
+                setPlacement(props.placement)
+                setSide(props.sideToMove)
+                setOrientation(props.orientation)
+              }}
+              disabled={!dirty}
+            >
               Undo changes
             </button>
           </div>
