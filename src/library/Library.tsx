@@ -4,6 +4,7 @@ import { deleteBook, getBook, hashFile, listBooks, putBook, STORAGE_FULL_MESSAGE
 import { freeSpace, isPersisted, requestPersistence } from '../storage/persist'
 import './library.css'
 import { Logo } from '../brand/Logo'
+import { preloadVision, warmUpWorker } from '../recognition/vision'
 
 // Cover swatches: a small checkerboard per book, its colours picked from the book's hash.
 const SWATCHES: [string, string][] = [
@@ -53,6 +54,8 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
     listBooks().then(setBooks)
     isPersisted().then(setKept)
   }, [])
+  // Load the diagram models while the reader picks a book.
+  useEffect(() => preloadVision(), [])
 
   async function add(file: File) {
     const format = /\.epub$/i.test(file.name) || file.type === 'application/epub+zip' ? 'epub' : /\.pdf$/i.test(file.name) || file.type === 'application/pdf' ? 'pdf' : null
@@ -88,6 +91,7 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
   }
 
   async function trySample() {
+    warmUpWorker()
     setBusy('Loading the sample book…')
     try {
       const res = await fetch(SAMPLE.url)
@@ -112,6 +116,7 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
       className={`home${dragOver ? ' drag' : ''}`}
       onDragOver={(e) => {
         e.preventDefault()
+        if (!dragOver) warmUpWorker()
         setDragOver(true)
       }}
       onDragLeave={(e) => {
@@ -149,7 +154,13 @@ export function Library({ onOpen }: { onOpen: (hash: string) => void }) {
           </h1>
           <p className="lede">Open a chess book, double-tap any diagram, and analyze it with Stockfish.</p>
           <div className="dropzone">
-            <button className="cta" onClick={() => input.current?.click()}>
+            <button
+              className="cta"
+              onClick={() => {
+                warmUpWorker()
+                input.current?.click()
+              }}
+            >
               <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden>
                 <path d="M12 16V4M6 10l6-6 6 6M4 20h16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>

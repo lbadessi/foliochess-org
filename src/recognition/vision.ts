@@ -42,6 +42,8 @@ export const VISION_LANES = Math.max(1, Math.min(4, (navigator.hardwareConcurren
 interface Slot {
   worker: Worker
   busy: number
+  /** Settles once the worker has loaded its models (or failed to). */
+  ready: Promise<void>
 }
 const slots: Slot[] = []
 let nextId = 1
@@ -49,8 +51,10 @@ const pending = new Map<number, { resolve: (v: never) => void; reject: (e: Error
 
 function spawn(): Slot {
   const worker = new Worker(new URL('./vision.worker.ts', import.meta.url), { type: 'module' })
-  const slot: Slot = { worker, busy: 0 }
-  worker.onmessage = (e: MessageEvent<{ id: number; result?: unknown; error?: string }>) => {
+  let loaded = () => {}
+  const slot: Slot = { worker, busy: 0, ready: new Promise<void>((r) => (loaded = r)) }
+  worker.onmessage = (e: MessageEvent<{ id: number; result?: unknown; error?: string; ready?: true }>) => {
+    if (e.data.ready) return loaded()
     const p = pending.get(e.data.id)
     if (!p) return
     pending.delete(e.data.id)
@@ -91,8 +95,41 @@ function call<T>(msg: WithoutId<Extract<VisionRequest, { id: number }>>, transfe
   })
 }
 
+/**
+ * Starts the vision workers; each loads ONNX Runtime and both models at once. Called while the reader is still
+ * in the Library (see preloadVision), so a book's first page needn't wait for them. The first worker loads alone:
+ * the others start once it is ready and find the runtime and models in the browser's cache, rather than
+ * downloading them four times over and slowing the first worker down.
+ */
 export function warmUpWorker() {
-  if (!slots.length) spawn()
+  if (slots.length) return
+  void spawn().ready.then(() => {
+    while (slots.length < VISION_LANES) spawn()
+  })
+}
+
+/**
+ * Warms the vision workers up in the Library: when the browser is idle after the page has loaded (never before,
+ * so the home page's first load stays light; not at all on a data-saving connection), or as soon as the reader
+ * reaches for a book.
+ * @returns a function that cancels the idle start
+ */
+export function preloadVision(): () => void {
+  if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return () => {}
+  // Safari has no requestIdleCallback: a short wait after the load event stands in for it.
+  const hasIdle = typeof requestIdleCallback === 'function'
+  let idle: number | undefined
+  const whenIdle = () => {
+    idle = hasIdle ? requestIdleCallback(warmUpWorker, { timeout: 5000 }) : setTimeout(warmUpWorker, 2000)
+  }
+  if (document.readyState === 'complete') whenIdle()
+  else window.addEventListener('load', whenIdle, { once: true })
+  return () => {
+    window.removeEventListener('load', whenIdle)
+    if (idle === undefined) return
+    if (hasIdle) cancelIdleCallback(idle)
+    else clearTimeout(idle)
+  }
 }
 
 export function detectInWorker(img: ImageData): Promise<NormRect[]> {

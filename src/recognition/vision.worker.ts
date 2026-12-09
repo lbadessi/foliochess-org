@@ -27,13 +27,27 @@ async function ort() {
   return m
 }
 
-let detector: Promise<import('onnxruntime-web').InferenceSession> | null = null
+type Session = import('onnxruntime-web').InferenceSession
+let detector: Promise<Session> | null = null
+let tiles: Promise<Session> | null = null
+
+/** A model's session, created once; a failed load (a network blip while preloading) is tried again next time. */
+function session(get: () => Promise<Session> | null, set: (s: Promise<Session> | null) => void, url: () => string) {
+  let s = get()
+  if (!s) {
+    s = ort().then((o) => o.InferenceSession.create(url(), { executionProviders: ['wasm'] }))
+    set(s)
+    s.catch(() => get() === s && set(null))
+  }
+  return s
+}
+const detectorSession = () => session(() => detector, (s) => (detector = s), () => urls!.detector)
+const tilesSession = () => session(() => tiles, (s) => (tiles = s), () => urls!.model)
 
 /** The trained page detector (training/train_detector.py), run with the same ORT build as the recognizer. */
 async function runDetector(rgba: Uint8ClampedArray) {
   const o = await ort()
-  detector ??= o.InferenceSession.create(urls!.detector, { executionProviders: ['wasm'] })
-  const session = await detector
+  const session = await detectorSession()
   const page = new Float32Array(DET_W * DET_H)
   for (let i = 0; i < page.length; i++) {
     page[i] = (0.299 * rgba[4 * i] + 0.587 * rgba[4 * i + 1] + 0.114 * rgba[4 * i + 2]) / 255
@@ -42,13 +56,10 @@ async function runDetector(rgba: Uint8ClampedArray) {
   return decodeDetections(out.heat.data as Float32Array, out.size.data as Float32Array, out.offset.data as Float32Array)
 }
 
-let tiles: Promise<import('onnxruntime-web').InferenceSession> | null = null
-
 /** fenshot's tile classifier format: 64 tiles of 32x32 in, 13 class probabilities each out. */
 async function classifier(gray: GrayImage): Promise<TileClassifier> {
   const o = await ort()
-  tiles ??= o.InferenceSession.create(urls!.model, { executionProviders: ['wasm'] })
-  const session = await tiles
+  const session = await tilesSession()
   return async (c) => {
     const out = await session.run({ tiles: new o.Tensor('float32', extractTiles(gray, c), [64, 1024]) })
     return probsToPlacement(out.probs.data as Float32Array)
@@ -151,7 +162,10 @@ self.onmessage = async (e: MessageEvent<VisionRequest>) => {
   const msg = e.data
   if (msg.type === 'init') {
     urls = msg.urls
-    void ort().then(() => null).catch(() => undefined)
+    // Load both models now, before the first page arrives (errors surface on first use).
+    void Promise.all([detectorSession(), tilesSession()])
+      .catch(() => undefined)
+      .then(() => self.postMessage({ ready: true }))
     return
   }
   try {

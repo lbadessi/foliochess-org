@@ -55,9 +55,21 @@ with sync_playwright() as p:
         logs = []
         pg.on('console', lambda m: logs.append(f'{m.type}: {m.text}'))
         pg.on('pageerror', lambda e: logs.append(f'PAGEERROR {e}'))
+        # When the models and ONNX Runtime are fetched, against the home page's load event (all in page time).
+        # (Workers fetch them, so they don't show in the page's resource timing: watch the requests instead.)
+        heavy = []
+        pg.on('request', lambda r: r.url.endswith(('.onnx', '.wasm')) and '/pdfjs/' not in r.url and heavy.append(
+            [r.url.split('/')[-1], round((time.time() - t_nav) * 1000)]))
+        t_nav = time.time()
         pg.goto(URL)
-        pg.wait_for_load_state('networkidle')
-        pg.wait_for_timeout(1500)
+        # CLICK_AT_LOAD=1: click as soon as the home page has loaded, giving it no time to load anything early.
+        if os.environ.get('CLICK_AT_LOAD') == '1':
+            pg.wait_for_load_state('load')
+        else:
+            pg.wait_for_load_state('networkidle')
+            pg.wait_for_timeout(int(os.environ.get('CLICK_DELAY', '1500')))
+        load = pg.evaluate("performance.getEntriesByType('navigation')[0].loadEventEnd")
+        print('home page loaded at', round(load), 'ms; models/runtime requested at (ms, approx.)', list(heavy) or 'none yet')
         pg.evaluate('window.__t.click = performance.now()')
         pg.click('.sample-link')
         pg.wait_for_function('window.__t.processed != null', timeout=900000)
