@@ -30,12 +30,23 @@ function Cover({ hash }: { hash: string }) {
 
 const mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`
 
-/** Demo book served unchanged with the site (Chessage edition, CC BY-NC-ND 4.0; credited on the Credits page). */
-const SAMPLE = {
-  url: `${import.meta.env.BASE_URL}samples/my-chess-career.pdf`,
-  file: 'My Chess Career - Capablanca (Chessage edition).pdf',
-  label: 'My Chess Career by Capablanca',
+/** The sample book: Game 11 of the 2026 World Championship and 40 puzzles by level and theme, made for FolioChess
+ *  (puzzles generated with Stockfish; scripts in the project files). */
+const SAMPLES = {
+  foliochess: {
+    url: `${import.meta.env.BASE_URL}samples/foliochess-sample.pdf`,
+    file: 'FolioChess Sample Book.pdf',
+    label: 'a World Championship game and 40 puzzles',
+  },
+  /** Kept for the scan timing benchmark (?sample=capablanca). Chessage edition, CC BY-NC-ND 4.0; credited on the
+   *  Credits page. */
+  capablanca: {
+    url: `${import.meta.env.BASE_URL}samples/my-chess-career.pdf`,
+    file: 'My Chess Career - Capablanca (Chessage edition).pdf',
+    label: 'My Chess Career by Capablanca',
+  },
 }
+const SAMPLE = new URLSearchParams(location.search).get('sample') === 'capablanca' ? SAMPLES.capablanca : SAMPLES.foliochess
 
 const STEPS = [
   { n: '1', title: 'Open a chess book', text: 'Pick a PDF or EPUB. It is read inside your browser and never uploaded.' },

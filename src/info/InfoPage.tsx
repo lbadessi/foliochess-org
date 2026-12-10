@@ -87,9 +87,13 @@ function Credits() {
         Piece sets and diagram fonts used only to generate that training data are credited in the project's training
         scripts; none of them are shipped with the site.
       </p>
-      <h2>Sample book</h2>
+      <h2>Sample books</h2>
       <p>
-        The sample book is <em>My Chess Career</em> by José Raúl Capablanca (1920), in the annotated Chessage Classics
+        The FolioChess sample book was made for this site. It holds the score of game 11 of the 2026 World
+        Championship match, Sindarov–Gukesh, and 40 original puzzles found with the Stockfish engine.
+      </p>
+      <p>
+        The site also serves <em>My Chess Career</em> by José Raúl Capablanca (1920), in the annotated Chessage Classics
         edition in algebraic notation (2026). The original text is in the public domain. The edition's new material is
         © 2026 <a href="https://chessage.com" target="_blank" rel="noreferrer">Chessage</a>, licensed
         under <a href="https://creativecommons.org/licenses/by-nc-nd/4.0/" target="_blank" rel="noreferrer">CC BY-NC-ND 4.0</a>,

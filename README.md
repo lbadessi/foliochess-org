@@ -112,7 +112,10 @@ Stockfish (GPL-3.0, served unmodified as a separate program), pdf.js (Apache-2.0
 ONNX Runtime Web (MIT), fenshot (MIT), fflate (MIT), chess.js (BSD-2-Clause),
 react-chessboard (MIT), React (MIT) and idb (ISC).
 
-The sample book in `public/samples/` is *My Chess Career* by J. R. Capablanca (1920) in the
+The sample book offered in the Library is `public/samples/foliochess-sample.pdf`: game 11 of the
+2026 World Championship (Sindarov–Gukesh) and 40 original puzzles generated with Stockfish.
+
+`public/samples/my-chess-career.pdf` (used by `tests/e2e/scan_timing.py` via `?sample=capablanca`) is *My Chess Career* by J. R. Capablanca (1920) in the
 Chessage Classics edition. The original text is in the public domain; the edition's new
 material is © 2026 Chessage, licensed under
 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/). It is not covered by

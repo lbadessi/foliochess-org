@@ -1,4 +1,4 @@
-# Times the bundled sample book (public/samples/my-chess-career.pdf) from "Try a sample" to "Book processed":
+# Times the Capablanca sample (public/samples/my-chess-career.pdf, opened with ?sample=capablanca) from "Try a sample" to "Book processed":
 # first page on screen, model loading (scan shown until its first page is done), the diagram scan, move linking
 # (window.__moves.ms), and window.__vision when the page sets it. Each run starts with an empty library.
 # Writes the timings and every diagram read (page, rect, placement) so two builds can be compared.
@@ -108,7 +108,7 @@ with sync_playwright() as p:
         pg.on('request', lambda r: r.url.endswith(('.onnx', '.wasm')) and '/pdfjs/' not in r.url and heavy.append(
             [r.url.split('/')[-1], round((time.time() - t_nav) * 1000)]))
         t_nav = time.time()
-        pg.goto(URL)
+        pg.goto(URL + ('&' if '?' in URL else '?') + 'sample=capablanca')
         # CLICK_AT_LOAD=1: click as soon as the home page has loaded, giving it no time to load anything early.
         if os.environ.get('CLICK_AT_LOAD') == '1':
             pg.wait_for_load_state('load')
