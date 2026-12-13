@@ -45,7 +45,15 @@ const DROP = new Set([
   'script', 'style', 'link', 'meta', 'base', 'iframe', 'frame', 'frameset', 'object', 'embed',
   'applet', 'form', 'input', 'button', 'select', 'textarea', 'audio', 'video', 'source', 'track',
   'foreignobject', 'template', 'noscript',
+  // SVG animation can set an attribute after cleaning, such as a link's href to "javascript:...".
+  'animate', 'set', 'animatemotion', 'animatetransform', 'discard',
 ])
+
+/** A URL that would run script or show a page made from the book: browsers ignore whitespace and control
+ *  characters inside the scheme ("java&#9;script:"), so they are removed before the scheme is read. */
+const UNSAFE_URL = /^(javascript|vbscript|data:text)/i
+// oxlint-disable-next-line no-control-regex -- control characters are what this removes
+const isUnsafeUrl = (v: string) => UNSAFE_URL.test(v.replace(/[\x00-\x20\x7f]/g, ''))
 
 function unzipAsync(data: Uint8Array): Promise<Record<string, Uint8Array>> {
   return new Promise((resolve, reject) => unzip(data, (err, files) => (err ? reject(err) : resolve(files))))
@@ -187,7 +195,7 @@ function sanitize(root: Element, chapterPath: string, url: (path: string) => str
           a === 'style' ||
           a === 'class' ||
           a === 'srcset' ||
-          ((a === 'href' || a === 'src' || a.endsWith(':href')) && /^(javascript|data:text|vbscript)/i.test(v))
+          ((a === 'href' || a === 'src' || a.endsWith(':href')) && isUnsafeUrl(v))
         ) {
           child.removeAttributeNode(attr)
         }
