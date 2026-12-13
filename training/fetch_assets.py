@@ -1,7 +1,7 @@
 """Download piece sets and diagram fonts used as training input.
 
 Assets are training input only: they are never committed or shipped with the
-app; only the trained weights ship. See docs/recognizer-research (licenses).
+app; only the trained weights ship. See docs/training.md (licenses).
 
     python3 training/fetch_assets.py            # into training/assets/
     python3 training/fetch_assets.py --no-fonts # lichess SVG sets only

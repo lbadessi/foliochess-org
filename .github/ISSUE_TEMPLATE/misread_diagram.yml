@@ -1,0 +1,57 @@
+name: Misread diagram or move
+description: A diagram was read wrong, not found, or a printed move didn't link or played the wrong move.
+labels: [recognition]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! These reports are the best way to improve FolioChess.
+        **Please don't attach the book itself** if it is copyrighted: a screenshot of the diagram or the text is enough.
+  - type: dropdown
+    id: what
+    attributes:
+      label: What went wrong?
+      options:
+        - A piece or square was read wrong
+        - A diagram was not found
+        - Something that isn't a diagram was found
+        - Wrong orientation (board upside down)
+        - Wrong side to move
+        - A move in the text didn't become a link
+        - A move link played the wrong move
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: book
+    attributes:
+      label: Book
+      description: Title, author and edition (publisher, year), and whether it is a PDF or an EPUB, scanned or not.
+      placeholder: "Chess Fundamentals, Capablanca, 1921; scanned PDF"
+    validations:
+      required: true
+  - type: input
+    id: page
+    attributes:
+      label: Page or chapter, and diagram or move number
+    validations:
+      required: true
+  - type: input
+    id: fen-read
+    attributes:
+      label: Position as FolioChess read it (FEN)
+      description: Shown under the analysis board.
+  - type: input
+    id: fen-correct
+    attributes:
+      label: Correct position (FEN), if you fixed it in the editor
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: The printed diagram or text, and the board. Drag images here.
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: "Chrome 141 on Windows 11"

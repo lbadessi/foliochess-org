@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest an idea for FolioChess.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The problem or the reading/training situation, rather than the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+    validations:
+      required: true
+  - type: textarea
+    id: else
+    attributes:
+      label: Anything else
+      description: Other tools that do this well, books where it matters, screenshots.
+  - type: markdown
+    attributes:
+      value: |
+        FolioChess keeps a few promises: books never leave the device, Stockfish stays off until the reader turns it
+        on, and only DRM-free books are opened. Ideas that keep them are much easier to accept.

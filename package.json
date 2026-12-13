@@ -1,9 +1,19 @@
 {
   "name": "chess-ebook-reader",
   "private": true,
-  "license": "AGPL-3.0-or-later",
+  "description": "Read chess books (PDF, EPUB) in the browser: every diagram is found and read, and opens on a board with Stockfish.",
+  "homepage": "https://foliochess.org",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lbadessi/chess-ebook-reader.git"
+  },
+  "bugs": "https://github.com/lbadessi/chess-ebook-reader/issues",
+  "license": "GPL-3.0-or-later",
   "version": "0.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -13,6 +23,7 @@
     "predev": "node scripts/copy-assets.mjs",
     "prebuild": "node scripts/copy-assets.mjs",
     "typecheck": "tsc -b",
+    "test": "node --test tests/unit/",
     "test:unit": "node --test tests/unit/"
   },
   "dependencies": {

@@ -12,6 +12,13 @@ dist
 dist-ssr
 *.local
 
+# Secrets: never commit environment files (the app needs none)
+.env
+.env.*
+
+# Wrangler's local state
+.wrangler/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
