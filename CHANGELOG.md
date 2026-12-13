@@ -16,6 +16,11 @@ the work by date. The full history is in the [commit log](https://github.com/lba
 - `docs/training.md`: how to retrain the models, and the licenses of the training assets.
 - README screenshots, taken from the running app by `tests/e2e/readme_shots.py`.
 
+### Fixed
+- Diagram reading: a doubtful read is read again with its grid nudged a pixel or two each way, and the average is
+  kept when it is clearly better (one king each, or every square read surely). A pixel's difference in where the grid
+  fell could turn an outlined white king into a black one; on the test book this happened in Chrome on Linux.
+
 ### Security
 - EPUB: links in a book's SVG could run script when clicked, through a `javascript:` URL with a tab or newline
   inside it, or through an SVG `<animate>`/`<set>` element. Both are now removed when the book is opened, and

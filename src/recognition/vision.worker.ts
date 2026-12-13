@@ -126,12 +126,34 @@ async function runDetector(rgba: Uint8ClampedArray) {
 }
 
 /** fenshot's tile classifier format: 64 tiles of 32x32 in, 13 class probabilities each out. */
-async function classifier(gray: GrayImage): Promise<TileClassifier> {
+/** The square classifier's 64x13 probabilities for the board at `c`. */
+type SquareProbs = (c: BoardCorners) => Promise<Float32Array>
+
+async function squareProbs(gray: GrayImage): Promise<SquareProbs> {
   const m = await tilesModel()
   return async (c) => {
     const out = await run(m, { tiles: new m.o.Tensor('float32', extractTiles(gray, c), [64, 1024]) })
-    return probsToPlacement(out.probs.data as Float32Array)
+    return out.probs.data as Float32Array
   }
+}
+
+/** Where a read grid is nudged, in fractions of a square: a pixel or two either way on a typical crop. */
+const NUDGE = 0.03
+
+/**
+ * The board at `c`, read again with its grid nudged a little left, right, up and down, the five reads' probabilities
+ * averaged. The classifier can be sure of a square at one grid position and wrong a pixel away (an outlined king on
+ * a grey square read as a black king, with the grid 2 px lower than on another machine): the average does not hang
+ * on one exact position.
+ */
+async function steadyRead(probs: SquareProbs, c: BoardCorners) {
+  const dx = ((c.x1 - c.x0) / 8) * NUDGE
+  const dy = ((c.y1 - c.y0) / 8) * NUDGE
+  const boxes = [c, ...[[dx, 0], [-dx, 0], [0, dy], [0, -dy]].map(([x, y]) => ({ x0: c.x0 + x, y0: c.y0 + y, x1: c.x1 + x, y1: c.y1 + y }))]
+  const all = await Promise.all(boxes.map(probs))
+  const mean = new Float32Array(all[0].length)
+  for (const p of all) for (let i = 0; i < p.length; i++) mean[i] += p[i] / all.length
+  return probsToPlacement(mean)
 }
 
 async function toGray(image: Picture): Promise<GrayImage> {
@@ -155,7 +177,8 @@ const plausible = (placement: string) =>
  */
 async function read(image: Picture, hint: Hint | null) {
   const gray = await toGray(image)
-  const classify = await classifier(gray)
+  const probs = await squareProbs(gray)
+  const classify: TileClassifier = async (c) => probsToPlacement(await probs(c))
   type Read = Awaited<ReturnType<TileClassifier>> & { corners: BoardCorners; plausible: boolean; reliable: boolean }
   const st: { best: Read | null } = { best: null }
   const consider = (r: Read) => {
@@ -176,6 +199,17 @@ async function read(image: Picture, hint: Hint | null) {
   if (!st.best?.reliable) {
     const scan = await recognizeGray(gray, classify)
     if (scan) consider({ ...scan })
+  }
+  // Still doubtful: read the best board again with its grid nudged (four more model runs, only for these boards).
+  // It replaces the single read only when it is clearly better: one king each where that was not, or every square
+  // read surely where that was not. Between two doubtful reads a slightly higher confidence is noise, and on scanned
+  // books it picked a phantom piece as often as it dropped one, so the single read stays.
+  const first = st.best
+  if (first && !first.reliable) {
+    const r = await steadyRead(probs, first.corners)
+    const ok = plausible(r.placement)
+    const steady = { ...r, corners: first.corners, plausible: ok, reliable: ok && r.minConfidence >= CONFIDENCE_FLOOR }
+    if ((steady.plausible && !first.plausible) || steady.reliable) st.best = steady
   }
   const best = st.best
   return best && { ...best, frame: { width: gray.width, height: gray.height } }

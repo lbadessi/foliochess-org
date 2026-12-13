@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SUITE = [
     ['auto_scan.py', URL, 'tests/fixtures/test-book.pdf'],
     ['manual_select.py', URL, 'tests/fixtures/test-book.pdf'],
+    ['steady_read.py', URL],
     ['epub_scan.py', URL],
     ['epub_sanitize.py', URL],
     ['moves_regression.py', URL],
