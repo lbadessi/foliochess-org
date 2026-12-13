@@ -12,7 +12,7 @@ Your books never leave your device.
 
 [**Try it at foliochess.org →**](https://foliochess.org)
 
-[![CI](https://github.com/lbadessi/chess-ebook-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/lbadessi/chess-ebook-reader/actions/workflows/ci.yml)
+[![CI](https://github.com/lbadessi/foliochess-org/actions/workflows/ci.yml/badge.svg)](https://github.com/lbadessi/foliochess-org/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
 <img src="docs/images/diagram.png" alt="A printed diagram in a PDF book, double-tapped: the same position on the analysis board, with Stockfish's best lines" width="900" />
@@ -91,8 +91,8 @@ Screenshots are taken from the running app by [`tests/e2e/readme_shots.py`](test
 **Run it locally.** You need [Node.js](https://nodejs.org/) 22.18 or newer.
 
 ```bash
-git clone https://github.com/lbadessi/chess-ebook-reader.git
-cd chess-ebook-reader
+git clone https://github.com/lbadessi/foliochess-org.git
+cd foliochess-org
 npm install        # also copies Stockfish, ONNX Runtime and pdf.js assets into public/vendor
 npm run dev        # → http://localhost:5173
 ```
@@ -213,7 +213,7 @@ FolioChess needs no configuration, environment variables or API keys. A few URL 
 - DJVU books
 - Optional sign-in and sync between devices
 
-Ideas and requests are welcome in [issues](https://github.com/lbadessi/chess-ebook-reader/issues).
+Ideas and requests are welcome in [issues](https://github.com/lbadessi/foliochess-org/issues).
 
 ## FAQ
 

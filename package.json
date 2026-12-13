@@ -5,9 +5,9 @@
   "homepage": "https://foliochess.org",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/lbadessi/chess-ebook-reader.git"
+    "url": "git+https://github.com/lbadessi/foliochess-org.git"
   },
-  "bugs": "https://github.com/lbadessi/chess-ebook-reader/issues",
+  "bugs": "https://github.com/lbadessi/foliochess-org/issues",
   "license": "GPL-3.0-or-later",
   "version": "0.0.0",
   "type": "module",

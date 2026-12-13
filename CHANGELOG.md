@@ -2,7 +2,7 @@
 
 Notable changes to FolioChess. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 FolioChess is a website deployed continuously from `main`, and there are no numbered releases yet; this log groups
-the work by date. The full history is in the [commit log](https://github.com/lbadessi/chess-ebook-reader/commits/main).
+the work by date. The full history is in the [commit log](https://github.com/lbadessi/foliochess-org/commits/main).
 
 ## [Unreleased]
 

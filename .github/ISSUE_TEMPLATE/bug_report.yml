@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         For a misread diagram or a move that didn't link, use the **Misread diagram or move** form instead.
-        For a security problem, don't open an issue: see [SECURITY.md](https://github.com/lbadessi/chess-ebook-reader/blob/main/SECURITY.md).
+        For a security problem, don't open an issue: see [SECURITY.md](https://github.com/lbadessi/foliochess-org/blob/main/SECURITY.md).
   - type: textarea
     id: what
     attributes:

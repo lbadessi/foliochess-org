@@ -1,7 +1,7 @@
 blank_issues_enabled: true
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/lbadessi/chess-ebook-reader/security/advisories/new
+    url: https://github.com/lbadessi/foliochess-org/security/advisories/new
     about: Please report security problems privately, not as a public issue.
   - name: Try FolioChess
     url: https://foliochess.org

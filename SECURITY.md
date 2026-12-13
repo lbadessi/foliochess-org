@@ -21,7 +21,7 @@ and everything read from them stay in the browser's IndexedDB. The issues that m
 Please **don't open a public issue** for a security problem.
 
 Report it privately through GitHub: on this repository's **Security** tab, choose
-**[Report a vulnerability](https://github.com/lbadessi/chess-ebook-reader/security/advisories/new)**.
+**[Report a vulnerability](https://github.com/lbadessi/foliochess-org/security/advisories/new)**.
 If you can't use GitHub, use the [Contact page](https://foliochess.org/#/contact) on the site and say that it is a
 security report.
 

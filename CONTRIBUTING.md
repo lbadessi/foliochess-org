@@ -8,11 +8,11 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 ## Ways to help
 
 - **Report a misread diagram or a move that doesn't link.** These are the most useful reports. Use the
-  [misread diagram](https://github.com/lbadessi/chess-ebook-reader/issues/new?template=misread_diagram.yml) or [bug report](https://github.com/lbadessi/chess-ebook-reader/issues/new?template=bug_report.yml)
+  [misread diagram](https://github.com/lbadessi/foliochess-org/issues/new?template=misread_diagram.yml) or [bug report](https://github.com/lbadessi/foliochess-org/issues/new?template=bug_report.yml)
   form. Please **don't attach copyrighted books**: give the book's title and edition, the page, and a screenshot of
   the diagram or the text.
 - **Fix a bug or add a test.** Issues labelled `good first issue` are a good start.
-- **Suggest a feature** with the [feature request](https://github.com/lbadessi/chess-ebook-reader/issues/new?template=feature_request.yml) form. For anything
+- **Suggest a feature** with the [feature request](https://github.com/lbadessi/foliochess-org/issues/new?template=feature_request.yml) form. For anything
   large, open an issue first so we can agree on the approach before you write it.
 - **Improve the models.** See [docs/training.md](docs/training.md).
 
@@ -22,8 +22,8 @@ You need [Node.js](https://nodejs.org/) 22.18 or newer. Python 3 is only needed 
 training.
 
 ```bash
-git clone https://github.com/lbadessi/chess-ebook-reader.git
-cd chess-ebook-reader
+git clone https://github.com/lbadessi/foliochess-org.git
+cd foliochess-org
 npm install        # postinstall copies Stockfish, ONNX Runtime and pdf.js assets into public/vendor
 npm run dev        # http://localhost:5173
 ```
