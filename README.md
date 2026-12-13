@@ -12,7 +12,7 @@ detector, in-browser position recognition, position checks, orientation and side
 detection, an edit-position mode for misreads, Stockfish analysis, and a local library
 (IndexedDB) that remembers books, diagrams, corrections and reading position.
 Each book is processed once, several pages at a time in Web Workers; reopening it is instant.
-Next: notes and bookmarks, EPUB/DJVU, then optional sign-in and sync.
+Next: notes and bookmarks, DJVU, then optional sign-in and sync.
 
 Feedback and bug reports: open an issue, or use the Contact page on the site.
 
@@ -93,13 +93,6 @@ python3 tests/e2e/manual_select.py http://localhost:5173/ tests/fixtures/test-bo
 python3 tests/e2e/auto_scan.py http://localhost:5173/ tests/fixtures/test-book.pdf
 ```
 
-## Licenses (to decide before publishing)
-
-The repository is private and has no license yet. Components:
-Stockfish.js (GPL-3.0), pdf.js (Apache-2.0), chess.js (BSD-2), react-chessboard (MIT),
-ONNX Runtime Web (MIT), fenshot model and training script (MIT).
-Training fonts and piece sets are downloaded at training time and never committed or shipped.
-
 ## License
 
 FolioChess is free software: you can redistribute it and/or modify it under the terms of the
@@ -111,6 +104,8 @@ Third-party parts keep their own licenses, listed on the site's Credits page:
 Stockfish (GPL-3.0, served unmodified as a separate program), pdf.js (Apache-2.0),
 ONNX Runtime Web (MIT), fenshot (MIT), fflate (MIT), chess.js (BSD-2-Clause),
 react-chessboard (MIT), React (MIT) and idb (ISC).
+The fonts and piece sets used for training are downloaded at training time and are never
+committed or shipped; only the trained weights are.
 
 The sample book offered in the Library is `public/samples/foliochess-sample.pdf`: game 11 of the
 2026 World Championship (Sindarov–Gukesh) and 40 original puzzles generated with Stockfish.
